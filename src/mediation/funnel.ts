@@ -46,7 +46,9 @@ export async function funnelCandidatura(db: any, lead: any, respostas: any) {
   const saved: any = await saveOwner(db, {
     name: str(lead.nome, 120, true), phone, email: str(lead.email, 254), zone, propertyType,
     askingPrice: Number(String(lead.valor || '0').replace(/\D/g, '')) || 0,
-    answers, notes: 'Candidatura recebida pelo funil de angariação. Respostas completas na ficha.', marketingConsent: false,
+    answers, notes: 'Candidatura recebida pelo funil de angariação. Respostas completas na ficha.',
+    // A pessoa aceitou ser contactada pela Qamar no último passo do funil.
+    marketingConsent: lead.rgpd === 'sim', attribution: { utm_source: 'funil-angariacao' },
   }, 'Funil de angariação', false);
   await db.ownerLead.update({ where: { id: saved.id }, data: { funnel: { origem: 'Funil de angariação', recebidoEm: new Date().toISOString(), respostas: list } } });
   return { accepted: true, ref: saved.id };

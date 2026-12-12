@@ -153,12 +153,13 @@ test('funil: candidatura cria angariação com respostas completas e não duplic
   const o=db.tables.ownerLead[0];
   assert.equal(o.id,r.ref);assert.equal(o.phone,'+351912000111');assert.equal(o.zone,'Gafanha da Nazaré, Ílhavo');assert.equal(o.askingPrice,235000);
   assert.deepEqual(o.answers,{contact:true,authority:true,area:true,mediation:true});
-  assert.equal(o.marketingConsent,false);
+  assert.equal(o.marketingConsent,true);assert.ok(o.consentAt);
   assert.equal(o.funnel.origem,'Funil de angariação');assert.deepEqual(o.funnel.respostas,respostas);
   const again=await funnelCandidatura(db,{...funnelLead(),tel:'+351912000111'},respostas);
   assert.equal(again.ref,r.ref);assert.equal(again.repeated,true);assert.equal(db.tables.ownerLead.length,1);
   await assert.rejects(funnelCandidatura(db,{...funnelLead(),tel:'912000222',tipo:'Castelo'},respostas),/Tipo de imóvel/);
   await assert.rejects(funnelCandidatura(db,{...funnelLead(),tel:'12'},respostas),/Telemóvel/);
+  const db2=memory();const semC=await funnelCandidatura(db2,{...funnelLead(),rgpd:'nao'},respostas);assert.equal(db2.tables.ownerLead[0].marketingConsent,false);assert.equal(semC.accepted,true);
 });
 test('funil: marcação só no horário da equipa e uma avaliação por hora',async()=>{
   const db=memory();const {ref}=await funnelCandidatura(db,funnelLead(),respostas);

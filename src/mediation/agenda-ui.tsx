@@ -71,7 +71,7 @@ export function AgendaView({ data, save, busy }: { data: MediationData; save: (a
             return <button key={k} style={{ '--i': i } as React.CSSProperties}
               className={`ag-d ${fechado ? 'off' : ''} ${k === hoje ? 'today' : ''} ${k < hoje ? 'past' : ''}`}
               aria-pressed={dia === k} onClick={() => setDia(k)}
-              aria-label={`${longDate(k)}${n ? `, ${n} avaliações` : ''}${fechado ? ', fechado' : ''}`}>
+              aria-label={`${longDate(k)}${n ? `, ${n} ${n === 1 ? 'avaliação' : 'avaliações'}` : ''}${fechado ? ', fechado' : ''}`}>
               <b>{fromKey(k).getDate()}</b>
               {n > 0 && <i className="ag-dots" aria-hidden="true">{Array.from({ length: Math.min(n, 4) }, (_, j) => <em key={j}/>)}</i>}
             </button>;
