@@ -6,20 +6,23 @@ import { saveBuyer } from './service.ts';
 import { saveOwner } from './owners.ts';
 import { campaignInput, campaignStatus, queueBuyerEvents } from './campaigns.ts';
 import { metaPayload, dispatchMeta } from './meta.ts';
+import { funnelAvailability, funnelCandidatura, funnelMarcacao } from './funnel.ts';
+import { disponibilidade, horario } from './agenda.ts';
 
 const now = new Date();
 const buyer = () => ({ name:'Pessoa de teste', phone:'912345678', email:'test@example.invalid', zones:['Aveiro'], propertyTypes:['Apartamento'], budget:230000, bedrooms:2, financeStatus:'Pré-aprovado', answers:{ intent:true, area:true, budget:true, finance:true }, marketingConsent:true });
 const owner = () => ({ name:'Proprietário de teste', phone:'913456789', zone:'Aveiro', propertyType:'Moradia', answers:{contact:true,authority:true,area:true,mediation:true}, marketingConsent:true });
 const campaign = (id, kind='Imóvel') => ({ id, kind, published:true, enabled:true, propertyId:`property-${id}`, pixelId:id==='a'?'11111111':'22222222', tokenEnv:`META_TOKEN_${id.toUpperCase()}`, testCode:'' });
 function memory() {
-  const tables={buyerProfile:[],ownerLead:[],buyerAcquisition:[],metaConversion:[],adCampaign:[campaign('a'),campaign('b'),campaign('o','Angariação')],brokerageProperty:[{id:'property-a'},{id:'property-b'}],referralPartner:[],referral:[],mediationAudit:[],questionSet:[],questionVersion:[],questionResponse:[]};
+  const tables={buyerProfile:[],ownerLead:[],buyerAcquisition:[],metaConversion:[],adCampaign:[campaign('a'),campaign('b'),campaign('o','Angariação')],brokerageProperty:[{id:'property-a'},{id:'property-b'}],referralPartner:[],referral:[],mediationAudit:[],ownerBooking:[],questionSet:[],questionVersion:[],questionResponse:[]};
   for(const kind of ['Compradores','Angariação']) { const id=DEFAULT_QUESTION_IDS[kind],setId=id.replace('-v1','');tables.questionSet.push({id:setId,kind,name:defaultQuestionSnapshot(kind).name,active:true});tables.questionVersion.push({id,setId,version:1,snapshot:defaultQuestionSnapshot(kind)}); }
-  const eq=(row,where={})=>Object.entries(where).every(([k,v])=> k==='OR'?v.some(w=>eq(row,w)): k==='buyerId_campaignId'?eq(row,v): v && typeof v==='object' && !(v instanceof Date)? ('in'in v?v.in.includes(row[k]):'lte'in v?row[k]<=v.lte:'lt'in v?row[k]<v.lt:false) : row[k] instanceof Date && v instanceof Date ? +row[k]===+v : row[k]===v);
+  const eq=(row,where={})=>Object.entries(where).every(([k,v])=> k==='OR'?v.some(w=>eq(row,w)): k==='buyerId_campaignId'?eq(row,v): v && typeof v==='object' && !(v instanceof Date)? Object.entries(v).every(([op,x])=>op==='in'?x.includes(row[k]):op==='lte'?row[k]<=x:op==='lt'?row[k]<x:op==='gte'?row[k]>=x:op==='not'?row[k]!==x:false) : row[k] instanceof Date && v instanceof Date ? +row[k]===+v : row[k]===v);
   const db={tables,$transaction:async fn=>fn(db)};
   const included=(r,opts={})=>!r?null:structuredClone({...r,...(opts.include?.set?{set:tables.questionSet.find(s=>s.id===r.setId)}:{}),...(opts.include?.versions?{versions:tables.questionVersion.filter(v=>v.setId===r.id).sort((a,b)=>b.version-a.version).slice(0,opts.include.versions.take||Infinity)}:{})});
   for(const name of Object.keys(tables)) db[name]={
     findUnique:async(opts)=>included(tables[name].find(r=>eq(r,opts.where)),opts),
     findFirst:async(opts)=>{let rows=tables[name].filter(r=>eq(r,opts.where));if(opts.orderBy?.version)rows.sort((a,b)=>b.version-a.version);if(opts.orderBy?.createdAt)rows.reverse();return included(rows[0],opts);},
+    count:async(opts={})=>tables[name].filter(r=>eq(r,opts.where)).length,
     findMany:async(opts={})=>tables[name].filter(r=>eq(r,opts.where)).slice(0,opts.take||Infinity).map(r=>({...r,...(opts.include?.campaign?{campaign:tables.adCampaign.find(c=>c.id===r.campaignId)}:{})})),
     create:async({data})=>{const r={id:`${name}-${tables[name].length}`,createdAt:new Date(),updatedAt:new Date(),status:'pending',attempts:0,nextAttempt:new Date(),lockedUntil:null,...data};tables[name].push(r);return r;},
     update:async({where,data})=>{const r=tables[name].find(r=>eq(r,where));Object.assign(r,data,{updatedAt:new Date()});return structuredClone(r);},
@@ -139,4 +142,45 @@ test('cada origem guarda o seu conjunto mesmo quando o comprador responde a pág
  await saveBuyer(db,{...buyer(),campaignId:'b',questionVersionId:v.id,answers:{land:true}},'public',{public:true});
  assert.equal(db.tables.buyerProfile.length,1);assert.equal(db.tables.buyerProfile[0].questionVersionId,'questions-buyers-v1');
  assert.equal(db.tables.buyerAcquisition[0].questionVersionId,'questions-buyers-v1');assert.equal(db.tables.buyerAcquisition[1].questionVersionId,v.id);assert.deepEqual(db.tables.buyerAcquisition[1].submission.answers,{land:true});
+});
+
+const funnelLead = () => ({ tipo:'Moradia', tipologia:'T3', concelho:'Ílhavo', freguesia:'Gafanha da Nazaré', dono:'Sim, só eu', nome:'Ana de Teste', tel:'912 000 111', email:'ana@example.invalid', valor:'235000', decidido:'sim', rgpd:'sim' });
+const respostas = [{ pergunta:'Que imóvel quer vender?', resposta:'Moradia' }, { pergunta:'Concelho', resposta:'Ílhavo' }];
+test('funil: candidatura cria angariação com respostas completas e não duplica no mesmo dia',async()=>{
+  const db=memory();
+  const r=await funnelCandidatura(db,funnelLead(),respostas);
+  assert.equal(r.accepted,true);
+  const o=db.tables.ownerLead[0];
+  assert.equal(o.id,r.ref);assert.equal(o.phone,'+351912000111');assert.equal(o.zone,'Gafanha da Nazaré, Ílhavo');assert.equal(o.askingPrice,235000);
+  assert.deepEqual(o.answers,{contact:true,authority:true,area:true,mediation:true});
+  assert.equal(o.marketingConsent,false);
+  assert.equal(o.funnel.origem,'Funil de angariação');assert.deepEqual(o.funnel.respostas,respostas);
+  const again=await funnelCandidatura(db,{...funnelLead(),tel:'+351912000111'},respostas);
+  assert.equal(again.ref,r.ref);assert.equal(again.repeated,true);assert.equal(db.tables.ownerLead.length,1);
+  await assert.rejects(funnelCandidatura(db,{...funnelLead(),tel:'912000222',tipo:'Castelo'},respostas),/Tipo de imóvel/);
+  await assert.rejects(funnelCandidatura(db,{...funnelLead(),tel:'12'},respostas),/Telemóvel/);
+});
+test('funil: marcação só no horário da equipa e uma avaliação por hora',async()=>{
+  const db=memory();const {ref}=await funnelCandidatura(db,funnelLead(),respostas);
+  const now=Date.parse('2026-12-10T10:00:00Z');
+  assert.deepEqual(horario('2026-12-13'),[]);assert.deepEqual(horario('2026-12-25'),[]);assert.equal(horario('2026-12-12').length,3);
+  await assert.rejects(funnelMarcacao(db,{ref,data:'2026-12-13',hora:'10:00'},now),/horário/);
+  await assert.rejects(funnelMarcacao(db,{ref,data:'2026-12-14',hora:'10:00'},now),/horário/);
+  await assert.rejects(funnelMarcacao(db,{ref:'nao-existe',data:'2026-12-14',hora:'14:30'},now),e=>e.status===404);
+  const ok=await funnelMarcacao(db,{ref,data:'2026-12-14',hora:'14:30'},now);assert.equal(ok.accepted,true);
+  const b=db.tables.ownerBooking[0];assert.equal(b.ownerId,ref);assert.equal(b.name,'Ana de Teste');assert.equal(b.source,'Funil');
+  assert.match(db.tables.mediationAudit.at(-1).action,/2026-12-14 às 14:30/);
+  await assert.rejects(funnelMarcacao(db,{ref,data:'2026-12-14',hora:'14:30'},now),e=>e.status===409);
+  b.status='Cancelada';
+  assert.equal((await funnelMarcacao(db,{ref,data:'2026-12-14',hora:'14:30'},now)).accepted,true);
+});
+test('funil: disponibilidade mostra as horas ocupadas pela agenda do CRM',async()=>{
+  const db=memory();
+  db.tables.ownerBooking.push({id:'x',date:'2026-12-14',time:'09:30',status:'Marcada'},{id:'y',date:'2026-12-14',time:'11:00',status:'Cancelada'});
+  const {dias}=await funnelAvailability(db,'2026-12-14',Date.parse('2026-12-12T10:00:00Z'));
+  assert.equal(dias.length,28);
+  assert.deepEqual(dias[0].slots.slice(0,2),[{h:'09:30',livre:false},{h:'11:00',livre:true}]);
+  assert.equal(dias.find(d=>d.data==='2026-12-25').fechado,true);
+  await assert.rejects(funnelAvailability(db,'2027-06-01',Date.parse('2026-12-12T10:00:00Z')),/Data/);
+  assert.equal(disponibilidade('2026-12-31',[],3).map(d=>d.data).join(),'2026-12-31,2027-01-01,2027-01-02');
 });

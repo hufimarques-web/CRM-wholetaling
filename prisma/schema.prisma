@@ -364,7 +364,29 @@ model OwnerLead {
   updatedAt   DateTime @updatedAt
   campaign    AdCampaign? @relation(fields: [campaignId], references: [id], onDelete: Restrict)
   events      MetaConversion[]
+  // Respostas completas do funil de angariação (Next.js), quando o contacto vem de lá.
+  funnel      Json @default("{}")
+  bookings    OwnerBooking[]
   @@index([phone, campaignId])
+}
+
+// Avaliações marcadas no imóvel (agenda do funil e da equipa).
+model OwnerBooking {
+  id         String   @id @default(uuid())
+  ownerId    String?
+  name       String
+  phone      String   @default("")
+  zone       String   @default("")
+  date       String
+  time       String
+  status     String   @default("Marcada")
+  source     String   @default("Funil")
+  assignedTo String   @default("Hugo")
+  notes      String   @default("")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  owner      OwnerLead? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  @@index([date])
 }
 
 model MediationAudit {
