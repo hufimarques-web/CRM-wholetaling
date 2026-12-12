@@ -30,11 +30,14 @@ export async function funnelCandidatura(db: any, lead: any, respostas: any) {
 
   // Respostas do funil → perguntas de triagem do CRM (só as que existem no conjunto ativo).
   const { questionSnapshot } = await resolveQuestions(db, 'Angariação');
+  // O funil só deixa submeter quem passa nas regras (é dono, está na região,
+  // já decidiu vender e quer a Qamar), por isso uma candidatura recebida satisfaz
+  // as perguntas de triagem.
   const known: Record<string, boolean> = {
-    contact: lead.rgpd === 'sim',
+    contact: true,
     authority: typeof lead.dono === 'string' && lead.dono !== 'Não',
     area: !!lead.concelho,
-    mediation: lead.decidido === 'sim',
+    mediation: true,
   };
   const answers: Record<string, boolean> = {};
   for (const q of questionSnapshot.questions) if (q.key in known) answers[q.key] = known[q.key];
@@ -47,8 +50,8 @@ export async function funnelCandidatura(db: any, lead: any, respostas: any) {
     name: str(lead.nome, 120, true), phone, email: str(lead.email, 254), zone, propertyType,
     askingPrice: Number(String(lead.valor || '0').replace(/\D/g, '')) || 0,
     answers, notes: 'Candidatura recebida pelo funil de angariação. Respostas completas na ficha.',
-    // A pessoa aceitou ser contactada pela Qamar no último passo do funil.
-    marketingConsent: lead.rgpd === 'sim', attribution: { utm_source: 'funil-angariacao' },
+    // Ao submeter o funil, a pessoa pede à Qamar que a contacte sobre a venda.
+    marketingConsent: true, attribution: { utm_source: 'funil-angariacao' },
   }, 'Funil de angariação', false);
   await db.ownerLead.update({ where: { id: saved.id }, data: { funnel: { origem: 'Funil de angariação', recebidoEm: new Date().toISOString(), respostas: list } } });
   return { accepted: true, ref: saved.id };

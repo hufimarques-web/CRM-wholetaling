@@ -159,7 +159,7 @@ test('funil: candidatura cria angariação com respostas completas e não duplic
   assert.equal(again.ref,r.ref);assert.equal(again.repeated,true);assert.equal(db.tables.ownerLead.length,1);
   await assert.rejects(funnelCandidatura(db,{...funnelLead(),tel:'912000222',tipo:'Castelo'},respostas),/Tipo de imóvel/);
   await assert.rejects(funnelCandidatura(db,{...funnelLead(),tel:'12'},respostas),/Telemóvel/);
-  const db2=memory();const semC=await funnelCandidatura(db2,{...funnelLead(),rgpd:'nao'},respostas);assert.equal(db2.tables.ownerLead[0].marketingConsent,false);assert.equal(semC.accepted,true);
+  const db2=memory();const terr=await funnelCandidatura(db2,{tipo:'Terreno',terrenoTipo:'Urbano (para construção)',concelho:'Aveiro',freguesia:'Esgueira',dono:'Sim, só eu',nome:'Rui de Teste',tel:'913000222',valor:'90000'},[{pergunta:'Que tipo de terreno é?',resposta:'Urbano'}]);assert.equal(terr.accepted,true);const to=db2.tables.ownerLead[0];assert.equal(to.propertyType,'Terreno');assert.equal(to.marketingConsent,true);assert.deepEqual(to.answers,{contact:true,authority:true,area:true,mediation:true});
 });
 test('funil: marcação só no horário da equipa e uma avaliação por hora',async()=>{
   const db=memory();const {ref}=await funnelCandidatura(db,funnelLead(),respostas);
