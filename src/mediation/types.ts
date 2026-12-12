@@ -31,8 +31,14 @@ export interface Conversion {
 export interface MediationData {
   questionSets: any[];
   owners: any[]; campaigns: any[]; acquisitions: any[]; legacyBuyers: any[];
+  bookings?: Booking[];
   buyers: Buyer[]; properties: Property[]; partners: Partner[]; referrals: Referral[];
   launches: Launch[]; events: Conversion[];
   legacyOwners: {id: string; nomeProprietario: string; telefone: string; tipoImovel: string; moradaZona?: string; freguesia: string; mediacaoPrecoVenda?: number; valorMinimoAbsoluto: number}[];
   meta: { configured: boolean; enabled: boolean; testMode: boolean; pixelId: string | null; missing: string[] };
+}
+
+export interface Booking {
+  id: string; ownerId?: string | null; name: string; phone: string; zone: string;
+  date: string; time: string; status: string; source: string; assignedTo: string; notes: string;
 }

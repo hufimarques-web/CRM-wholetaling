@@ -7,6 +7,7 @@ import { EntityEditor, Modal, Field, type Editor } from './editors';
 import './workspace.css';
 import { AcquisitionWorkspace } from './acquisition-ui';
 import { QuestionLibrary } from './question-ui';
+import { AgendaView } from './agenda-ui';
 import './questions.css';
 import './navigation.css';
 import './studio.css';
@@ -23,6 +24,7 @@ const tabs = [
   { id: 'buyers', label: 'Qualificados', icon: Users },
   { id: 'properties', label: 'Carteira de imóveis', icon: Building2 },
   { id: 'owners', label: 'Angariação', icon: Handshake },
+  { id: 'agenda', label: 'Agenda de avaliações', icon: CalendarDays },
   { id: 'campaigns', label: 'Páginas e anúncios', icon: Radio },
   { id: 'questions', label: 'Banco de perguntas', icon: ClipboardCheck },
   { id: 'launches', label: 'Lançamentos', icon: CalendarDays },
@@ -36,7 +38,7 @@ type Tab = typeof tabs[number]['id'];
 const areas: { id: string; label: string; icon: typeof Users; tabs: Tab[]; description: string }[] = [
   { id: 'today', label: 'Hoje', icon: LayoutDashboard, tabs: ['overview'], description: 'O que precisa da sua atenção.' },
   { id: 'contacts', label: 'Compradores', icon: Users, tabs: ['screening', 'buyers', 'bank'], description: 'Qualifique os contactos e acompanhe quem está pronto para comprar.' },
-  { id: 'portfolio', label: 'Imóveis', icon: Building2, tabs: ['owners', 'properties', 'launches'], description: 'Angariação contínua de proprietários. Carteira e lançamentos de cada imóvel.' },
+  { id: 'portfolio', label: 'Imóveis', icon: Building2, tabs: ['owners', 'agenda', 'properties', 'launches'], description: 'Angariação contínua de proprietários. Carteira e lançamentos de cada imóvel.' },
   { id: 'network', label: 'Rede de parceiros', icon: Handshake, tabs: ['partners', 'referrals'], description: 'Quem indica compradores e os prémios de cada negócio.' },
   { id: 'results', label: 'Resultados', icon: Target, tabs: ['results'], description: 'Veja de onde vêm os contactos e quais chegam à venda.' },
   { id: 'settings', label: 'Configurações', icon: Settings, tabs: ['campaigns', 'questions', 'meta'], description: 'Prepare as páginas, as perguntas e a ligação à Meta.' }
@@ -112,7 +114,7 @@ function WorkspaceContent({ previewData, previewTransport }: { previewData?: Med
       {error && <div className="med-alert" role="alert"><span>{error}</span><button className="icon-button" title="Fechar aviso" onClick={() => setError('')}><X size={16}/></button></div>}
       {notice && <div className="med-notice" role="status"><CheckCircle2 size={17}/><span>{notice}</span><button className="icon-button" title="Fechar aviso" onClick={() => setNotice('')}><X size={16}/></button></div>}
       {!data ? <><Empty title={error ? 'Não foi possível carregar o CRM' : 'A carregar o espaço comercial…'}/>{error && <button className="secondary" onClick={refresh}>Tentar novamente</button>}</> : <>
-        <div className="page-heading"><div><div className="eyebrow">AH MEDIAÇÃO · {theme === 'gotham' ? 'CENTRO DE OPERAÇÕES' : 'ESPAÇO DA EQUIPA'}</div><h1>{tab === 'overview' ? `Bom trabalho, ${userLabel(session)}.` : area.label}</h1><p>{area.tabs.length > 1 ? area.description : ({ results: 'Acompanhe o funil e a conversão de cada origem.', questions: 'Conjuntos reutilizáveis, regras de qualificação e versões preservadas.', owners: 'Proprietários, chamadas e contratos de mediação.', campaigns: 'Angariação contínua e anúncios de cada imóvel, com origens separadas.', overview: 'Comece pelos contactos pendentes. Depois, acompanhe os próximos negócios.', screening: 'Contactos recebidos e chamadas por validar.', buyers: 'Uma lista única, mesmo quando o imóvel anunciado não é o certo.', properties: 'Angariações, mediação e construção de raiz.', launches: 'Primeiro a lista. Depois o mercado.', partners: 'A rede que traz os próximos compradores.', referrals: 'Da indicação ao CPCV, com cada prémio acompanhado.', bank: 'Contactos sem enquadramento atual, preservados para acompanhamento.', meta: 'Só a qualidade confirmada pela equipa gera um sinal.' })[tab]}</p></div><div className="heading-actions">
+        <div className="page-heading"><div><div className="eyebrow">AH MEDIAÇÃO · {theme === 'gotham' ? 'CENTRO DE OPERAÇÕES' : 'ESPAÇO DA EQUIPA'}</div><h1>{tab === 'overview' ? `Bom trabalho, ${userLabel(session)}.` : area.label}</h1><p>{area.tabs.length > 1 ? area.description : ({ results: 'Acompanhe o funil e a conversão de cada origem.', questions: 'Conjuntos reutilizáveis, regras de qualificação e versões preservadas.', owners: 'Proprietários, chamadas e contratos de mediação.', agenda: 'Avaliações marcadas no funil e pela equipa.', campaigns: 'Angariação contínua e anúncios de cada imóvel, com origens separadas.', overview: 'Comece pelos contactos pendentes. Depois, acompanhe os próximos negócios.', screening: 'Contactos recebidos e chamadas por validar.', buyers: 'Uma lista única, mesmo quando o imóvel anunciado não é o certo.', properties: 'Angariações, mediação e construção de raiz.', launches: 'Primeiro a lista. Depois o mercado.', partners: 'A rede que traz os próximos compradores.', referrals: 'Da indicação ao CPCV, com cada prémio acompanhado.', bank: 'Contactos sem enquadramento atual, preservados para acompanhamento.', meta: 'Só a qualidade confirmada pela equipa gera um sinal.' })[tab]}</p></div><div className="heading-actions">
           {['overview', 'screening', 'buyers', 'bank'].includes(tab) && <><button className="secondary" onClick={() => copyLink()}><Copy size={16}/>Link de captação</button><button className="primary" onClick={addBuyer}><Plus size={17}/>Novo comprador</button></>}
           {tab === 'properties' && <button className="primary" onClick={() => setEditor({ kind: 'property', data: {} })}><Plus size={17}/>Novo imóvel</button>}
           {tab === 'partners' && <button className="primary" onClick={() => setEditor({ kind: 'partner', data: { kind: 'Profissional', reward: 2000, active: true } })}><Plus size={17}/>Novo parceiro</button>}
@@ -120,6 +122,7 @@ function WorkspaceContent({ previewData, previewTransport }: { previewData?: Med
         </div></div>
         {area.tabs.length > 1 && <nav className="section-tabs" aria-label={`Secções de ${area.label}`}>{area.tabs.map(id => { const item = tabs.find(t => t.id === id)!; return <button key={id} aria-current={tab === id ? 'page' : undefined} className={tab === id ? 'active' : ''} onClick={() => navigate(id)}>{item.label}{id === 'screening' && pending.length > 0 && <span>{pending.length}</span>}</button>; })}</nav>}
         {(tab === 'owners' || tab === 'campaigns') && <AcquisitionWorkspace key={tab} mode={tab} data={data} save={mutate} busy={busy} transport={transport}/>}
+        {tab === 'agenda' && <AgendaView data={data} save={mutate} busy={busy}/>}
         {tab === 'questions' && <QuestionLibrary data={data} save={mutate} busy={busy}/>}
         {tab === 'overview' && <>
           <div className="acquisition-pulse dimensional-hero"><div className="hero-copy"><span className="hero-kicker">{theme === 'gotham' ? 'A PRÓXIMA MISSÃO COMEÇA AQUI' : 'ESPAÇO PARA O PRÓXIMO NEGÓCIO'}</span><h2>Angariação contínua</h2><p>{ownerPending.length} proprietários por validar · {data.campaigns.filter(c => c.kind === 'Angariação' && c.published).length} páginas publicadas para captar novos imóveis</p><button className="secondary" onClick={() => navigate('owners')}>Acompanhar angariações <ArrowRight size={16}/></button></div><div className="hero-object" aria-hidden="true"><img src={`/images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}.webp`} srcSet={`/images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}-small.webp 480w, /images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}.webp 960w`} sizes="(max-width: 760px) 300px, 420px" width={960} height={640} alt="" fetchPriority="high" decoding="async"/></div></div>

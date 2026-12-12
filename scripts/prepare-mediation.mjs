@@ -8,7 +8,7 @@ if (process.env.VERCEL_ENV !== 'production' && process.env.MEDIATION_MIGRATE !==
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required for the mediation migration.');
 const db = new PrismaClient();
 try {
-  const migrations = [['mediation-2027-v1','mediation-2027.sql'], ['question-bank-v1','question-bank-v1.sql']];
+  const migrations = [['mediation-2027-v1','mediation-2027.sql'], ['question-bank-v1','question-bank-v1.sql'], ['funnel-v1','funnel-v1.sql']];
   await db.$transaction(async tx => {
     await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(1772027)");
     await tx.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "_AHMigration" ("name" TEXT PRIMARY KEY, "appliedAt" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)');

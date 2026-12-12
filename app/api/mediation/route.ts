@@ -9,6 +9,7 @@ import { matchBuyer, rewardEligible } from '@/mediation/domain.mjs';
 import { campaignInput, campaignStatus } from '@/mediation/campaigns';
 import { saveOwner } from '@/mediation/owners';
 import { resolveQuestions, saveQuestionSet } from '@/mediation/questions';
+import { BOOKING_STATES, horario, isoDia, isoHora } from '@/mediation/agenda';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -32,11 +33,13 @@ export async function GET(req: NextRequest) {
     const campaigns = await prisma.adCampaign.findMany({ orderBy: { createdAt: 'desc' } });
     const owners = await prisma.ownerLead.findMany({ orderBy: { updatedAt: 'desc' } });
     const acquisitions = await prisma.buyerAcquisition.findMany({ orderBy: { createdAt: 'desc' } });
+    const since = new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10);
+    const bookings = await prisma.ownerBooking.findMany({ where: { date: { gte: since } }, orderBy: [{ date: 'asc' }, { time: 'asc' }] }).catch(() => []);
     const questionSets = await prisma.questionSet.findMany({ include: { versions: { orderBy: { version: 'desc' } } }, orderBy: { name: 'asc' } });
     const legacyBuyers = await prisma.mediationBuyer.findMany({ select: { id: true, nome: true, telefone: true, email: true, fase: true, leadId: true }, orderBy: { createdAt: 'desc' } });
     const legacyOwners = await prisma.lead.findMany({ where: { isDemo: false, id: { notIn: properties.map(p => p.legacyLeadId).filter(Boolean) as string[] } },
       select: { id: true, nomeProprietario: true, telefone: true, tipoImovel: true, moradaZona: true, freguesia: true, mediacaoPrecoVenda: true, valorMinimoAbsoluto: true }, orderBy: { createdAt: 'desc' } });
-    return reply({ buyers, properties, partners, referrals, launches, events, legacyOwners, legacyBuyers, owners, acquisitions, questionSets,
+    return reply({ buyers, properties, partners, referrals, launches, events, legacyOwners, legacyBuyers, owners, acquisitions, questionSets, bookings,
       campaigns: campaigns.map(c => ({ ...c, integration: campaignStatus(c) })), meta: metaStatus(campaigns) });
   } catch (error) { return failure(error); }
 }
@@ -132,6 +135,29 @@ export async function POST(req: NextRequest) {
         }
       }, { isolationLevel: 'Serializable' });
       return reply({ saved: true });
+    }
+    if (action === 'saveBooking') {
+      // Agenda de avaliações: mudar estado ou notas, ou marcar à mão para um proprietário.
+      const id = str(data.id, 120);
+      const status = str(data.status || 'Marcada', 30);
+      if (!BOOKING_STATES.includes(status)) throw new InputError('Estado inválido.');
+      const notes = str(data.notes, 4000);
+      if (id) {
+        const booking = await prisma.ownerBooking.update({ where: { id }, data: { status, notes } });
+        await prisma.mediationAudit.create({ data: { entityId: booking.ownerId || booking.id, actor, action: `Avaliação ${booking.date} ${booking.time}: ${status}` } });
+        return reply({ booking });
+      }
+      const date = str(data.date, 10, true), time = str(data.time, 5, true);
+      if (!isoDia.test(date) || !isoHora.test(time) || !horario(date).includes(time)) throw new InputError('Escolha uma hora do horário da equipa.');
+      const owner = await prisma.ownerLead.findUnique({ where: { id: str(data.ownerId, 120, true) } });
+      if (!owner) throw new InputError('Escolha o proprietário.');
+      const booking = await prisma.$transaction(async tx => {
+        if (await tx.ownerBooking.findFirst({ where: { date, time, status: { not: 'Cancelada' } }, select: { id: true } })) throw new InputError('Já existe uma avaliação a essa hora.', 409);
+        const created = await tx.ownerBooking.create({ data: { ownerId: owner.id, name: owner.name, phone: owner.phone, zone: owner.zone, date, time, status, notes, source: 'Equipa', assignedTo: actor } });
+        await tx.mediationAudit.create({ data: { entityId: owner.id, actor, action: `Avaliação marcada: ${date} às ${time}` } });
+        return created;
+      }, { isolationLevel: 'Serializable' });
+      return reply({ booking });
     }
     if (action === 'processMeta') return reply(await dispatchMeta(prisma, 5));
     if (action === 'audit') return reply({ history: await prisma.mediationAudit.findMany({ where: { entityId: str(data.id, 120, true) }, orderBy: { createdAt: 'desc' }, take: 50 }) });
