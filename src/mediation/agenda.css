@@ -94,3 +94,19 @@
 @media (prefers-reduced-motion: reduce) {
   .agenda *, .agenda *::before, .agenda *::after { animation:none!important; transition:none!important; }
 }
+
+/* Acompanhamento de candidaturas no tema ativo */
+.qa-filters,.qa-links,.qa-heading,.qa-next { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.qa-filters { margin:0 0 16px; }
+.qa-filters button { display:flex; align-items:center; gap:7px; color:var(--ink); background:var(--soft); border:1px solid var(--line); border-radius:12px; padding:8px 11px; font-size:12px; }
+.qa-filters button[aria-pressed=true] { background:var(--ink); color:var(--soft); }
+.qa-filters b { font-variant-numeric:tabular-nums; }
+.qa-application { display:grid; gap:10px; padding:16px; background:var(--soft); border:1px solid var(--line); border-radius:16px; overflow-wrap:anywhere; margin-bottom:16px; }
+.qa-heading { justify-content:space-between; color:var(--muted); font-size:12px; }
+.qa-application h3 { font-size:17px; }
+.qa-application p, .qa-application small { color:var(--muted); }
+.qa-next { border-top:1px solid var(--line); padding-top:12px; gap:8px 14px; }
+.qa-next span { display:inline-flex; align-items:center; gap:6px; font-size:13px; }
+.qa-application .qa-links a { text-decoration:none; }
+.funnel-answers dd, .ag-answers dd { overflow-wrap:anywhere; }
+@media (max-width:640px) { .qa-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } .qa-filters button { justify-content:space-between; min-height:42px; } }
