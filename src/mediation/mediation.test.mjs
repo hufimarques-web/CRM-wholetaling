@@ -250,3 +250,24 @@ test('agenda de Lisboa rejeita dias inexistentes, o próprio dia e datas fora da
   }
   assert.equal(db.tables.ownerBooking.length,0);
 });
+
+test('Angariação distingue o funil Qamar, outras páginas, campanhas e entrada direta', async () => {
+  const {originId, originLabel, ownerMetrics, indexBookings, ownerPriority}=await import('./followup.ts');
+  const incoming=[
+    {id:'1',funnel:{origem:'Funil de angariação',pagina:'/angariar',chamadaEm:'2026-12-20'}},
+    {id:'2',funnel:{origem:'Funil de angariação',pagina:'/outro'}},
+    {id:'3',campaignId:'p1'}, {id:'4',funnel:{}},
+    {id:'5',stage:'Contrato assinado',funnel:{origem:'Funil de angariação'}},
+    {id:'6',funnel:{origem:'Funil de angariação'}}
+  ];
+  const bookings=[{ownerId:'2',status:'Marcada'},{ownerId:'3',status:'Reagendar'},{ownerId:'5',status:'Realizada'},{ownerId:'6',status:'Realizada'}];
+  assert.deepEqual(incoming.map(originId),['qamar','funnel:/outro','campaign:p1','manual','qamar','qamar']);
+  assert.equal(originLabel(incoming[2],[{id:'p1',name:'Campanha A'}]),'Campanha A');
+  const byOwner=indexBookings(bookings);
+  assert.deepEqual(ownerMetrics(incoming,byOwner),{total:6,calls:1,unbooked:1,booked:1,done:1,agreements:1,reschedule:1});
+  assert.deepEqual(incoming.filter(o=>sameFilter('Funil Qamar',o,bookings)).map(o=>o.id),['1','5','6']);
+  assert.deepEqual(incoming.filter(o=>sameFilter('Com avaliação',o,bookings)).map(o=>o.id),['2']);
+  assert.ok(ownerPriority(incoming[0],bookings)<ownerPriority(incoming[1],bookings));
+  assert.ok(sameFilter('Sem marcação',incoming[3],bookings));
+  assert.ok(!sameFilter('Sem marcação',{stage:'Base de informação'},[]));
+});
