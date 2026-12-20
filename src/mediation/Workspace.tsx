@@ -7,6 +7,7 @@ import { EntityEditor, Modal, Field, type Editor } from './editors';
 import './workspace.css';
 import { AcquisitionWorkspace } from './acquisition-ui';
 import { QuestionLibrary } from './question-ui';
+import { followUp } from './followup';
 import { AgendaView } from './agenda-ui';
 import './questions.css';
 import './navigation.css';
@@ -79,7 +80,8 @@ function WorkspaceContent({ previewData, previewTransport }: { previewData?: Med
   }
   async function logout() { const r = await fetch('/api/auth/session', { method: 'DELETE' }); if (r.ok) { setSession(null); setData(null); } else setError('Não foi possível terminar a sessão.'); }
   async function copyLink(partner?: Partner) { try { await navigator.clipboard.writeText(`${window.location.origin}/comprar${partner ? `?ref=${partner.code}` : ''}`); setNotice('Ligação copiada.'); } catch { setError('Não foi possível copiar a ligação.'); } }
-  const navigate = (next: Tab) => { setTab(next); setMobileMenu(false); setSearch(''); setStage('Todas as etapas'); setSource('Todas as origens'); };
+  const [ownerFilter, setOwnerFilter] = useState('Todas as origens');
+  const navigate = (next: Tab, filter = 'Todas as origens') => { setOwnerFilter(filter); setTab(next); setMobileMenu(false); setSearch(''); setStage('Todas as etapas'); setSource('Todas as origens'); };
   const addBuyer = () => setEditor({ kind: 'buyer', data: { name: '', phone: '', zones: [], propertyTypes: [], answers: {}, assignedTo: session || 'Hugo' } });
   const openBuyer = (buyer: Buyer) => setEditor({ kind: 'buyer', data: buyer });
   const hasNewOrigin = (b: Buyer) => data?.acquisitions.some(a => a.buyerId === b.id && a.screening === 'Elegível' && (!b.callValidatedAt || new Date(a.createdAt) > new Date(b.callValidatedAt)));
@@ -98,6 +100,7 @@ function WorkspaceContent({ previewData, previewTransport }: { previewData?: Med
   const title = tabs.find(t => t.id === tab)!.label;
   const area = areas.find(a => a.tabs.includes(tab))!;
   const ownerPending = data?.owners.filter(o => !o.callValidatedAt && o.stage !== 'Base de informação') || [];
+  const callbackCount = data?.owners.filter(o => followUp(o, data.bookings || []).callback).length || 0;
   const hojeISO = new Date().toISOString().slice(0, 10);
   const proximasAvaliacoes = (data?.bookings || []).filter(b => b.date >= hojeISO && !['Cancelada', 'Realizada'].includes(b.status)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   const launch = data?.launches.find(l => l.id === activeLaunch), reward = data?.referrals.find(r => r.id === rewardConfirm);
@@ -123,11 +126,11 @@ function WorkspaceContent({ previewData, previewTransport }: { previewData?: Med
           {tab === 'launches' && <button className="primary" disabled={!data.properties.length} onClick={() => setEditor({ kind: 'launch', data: { status: 'Planeado' } })}><Plus size={17}/>Agendar lançamento</button>}
         </div></div>
         {area.tabs.length > 1 && <nav className="section-tabs" aria-label={`Secções de ${area.label}`}>{area.tabs.map(id => { const item = tabs.find(t => t.id === id)!; return <button key={id} aria-current={tab === id ? 'page' : undefined} className={tab === id ? 'active' : ''} onClick={() => navigate(id)}>{item.label}{id === 'screening' && pending.length > 0 && <span>{pending.length}</span>}</button>; })}</nav>}
-        {(tab === 'owners' || tab === 'campaigns') && <AcquisitionWorkspace key={tab} mode={tab} data={data} save={mutate} busy={busy} transport={transport}/>}
+        {(tab === 'owners' || tab === 'campaigns') && <AcquisitionWorkspace key={tab + ownerFilter} initialFilter={ownerFilter} mode={tab} data={data} save={mutate} busy={busy} transport={transport}/>}
         {tab === 'agenda' && <AgendaView data={data} save={mutate} busy={busy}/>}
         {tab === 'questions' && <QuestionLibrary data={data} save={mutate} busy={busy}/>}
         {tab === 'overview' && <>
-          <div className="acquisition-pulse dimensional-hero"><div className="hero-copy"><span className="hero-kicker">{theme === 'gotham' ? 'A PRÓXIMA MISSÃO COMEÇA AQUI' : 'ESPAÇO PARA O PRÓXIMO NEGÓCIO'}</span><h2>Angariação contínua</h2><p>{ownerPending.length} proprietários por validar · {data.campaigns.filter(c => c.kind === 'Angariação' && c.published).length} páginas publicadas para captar novos imóveis</p><button className="secondary" onClick={() => navigate('owners')}>Acompanhar angariações <ArrowRight size={16}/></button></div><div className="hero-object" aria-hidden="true"><img src={`/images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}.webp`} srcSet={`/images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}-small.webp 480w, /images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}.webp 960w`} sizes="(max-width: 760px) 300px, 420px" width={960} height={640} alt="" fetchPriority="high" decoding="async"/></div></div>
+          <div className="acquisition-pulse dimensional-hero"><div className="hero-copy"><span className="hero-kicker">{theme === 'gotham' ? 'A PRÓXIMA MISSÃO COMEÇA AQUI' : 'ESPAÇO PARA O PRÓXIMO NEGÓCIO'}</span><h2>Angariação contínua</h2><p>{ownerPending.length} proprietários por validar · {callbackCount} pedidos de chamada por responder</p><button className="secondary" onClick={() => navigate('owners')}>Acompanhar angariações <ArrowRight size={16}/></button></div><div className="hero-object" aria-hidden="true"><img src={`/images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}.webp`} srcSet={`/images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}-small.webp 480w, /images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}.webp 960w`} sizes="(max-width: 760px) 300px, 420px" width={960} height={640} alt="" fetchPriority="high" decoding="async"/></div></div>
           <div className="metric-band">{[
             { label: 'Compradores qualificados', value: qualified.length, sub: 'Chamada validada', icon: Users, color: 'green' },
             { label: 'Por contactar', value: pending.length, sub: 'Compradores por qualificar', icon: Phone, color: 'amber' },
@@ -136,6 +139,7 @@ function WorkspaceContent({ previewData, previewTransport }: { previewData?: Med
           ].map(m => <div className="metric" key={m.label}><div><span>{m.label}</span><m.icon size={18} className={m.color}/></div><strong>{m.value}</strong><small>{m.sub}</small></div>)}</div>
           <div className="today-layout"><section className="work-card"><div className="section-heading"><h2>Começar por aqui</h2><span>Próximas ações</span></div><div className="work-actions">
             <button onClick={() => navigate('screening')}><span className="work-icon"><Phone size={21}/></span><span><strong>Qualificar compradores</strong><small>{pending.length} contactos por analisar ou validar</small></span><ArrowRight size={18}/></button>
+            {callbackCount > 0 && <button onClick={() => navigate('owners', 'Chamada pedida')}><span className="work-icon"><Phone size={21}/></span><span><strong>Pedidos de chamada</strong><small>{callbackCount} por responder · Funil Qamar</small></span><ArrowRight size={18}/></button>}
             <button onClick={() => navigate('owners')}><span className="work-icon"><Handshake size={21}/></span><span><strong>Falar com proprietários</strong><small>{ownerPending.length} angariações por validar</small></span><ArrowRight size={18}/></button>
             <button onClick={() => navigate('agenda')}><span className="work-icon"><CalendarDays size={21}/></span><span><strong>Avaliações marcadas</strong><small>{proximasAvaliacoes.length ? `${proximasAvaliacoes.length} por fazer · próxima a seguir` : 'Nenhuma marcada de momento'}</small></span><ArrowRight size={18}/></button>
             <button onClick={() => navigate('properties')}><span className="work-icon"><Building2 size={21}/></span><span><strong>Encontrar compradores para os imóveis</strong><small>Consulte a carteira e as correspondências</small></span><ArrowRight size={18}/></button>
