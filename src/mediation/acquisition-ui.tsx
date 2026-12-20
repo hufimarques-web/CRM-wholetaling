@@ -7,12 +7,12 @@ import type { MediationData } from './types';
 import { QuestionSelector, QuestionHistory, withQuestionDefaults } from './question-ui';
 import type { Transport } from './Workspace';
 import { EmptyIllustration } from './theme';
-import { ApplicationPanel, FollowUpCell, FollowUpFilters } from './followup-ui';
-import { sameFilter, funnelSummary, followUp } from './followup';
+import { ApplicationPanel, FollowUpCell, FollowUpFilters, OwnerLinks, OwnerCard } from './followup-ui';
+import { sameFilter, funnelSummary, originId, originLabel, ownerPriority, indexBookings } from './followup';
 import './agenda.css';
 
-export function AcquisitionWorkspace({ mode, data, save, busy, transport, initialFilter }: { initialFilter?: string; mode: 'owners' | 'campaigns'; data: MediationData; save: (action: string, data: any, message?: string) => Promise<any>; busy: boolean; transport: Transport }) {
-  const [draft, setDraft] = useState<any>(null), [error, setError] = useState(''), [search, setSearch] = useState('');
+export function AcquisitionWorkspace({ mode, data, save, busy, transport, initialFilter, openAgenda, initialOwner }: { openAgenda?: (o:any) => void; initialOwner?: any; initialFilter?: string; mode: 'owners' | 'campaigns'; data: MediationData; save: (action: string, data: any, message?: string) => Promise<any>; busy: boolean; transport: Transport }) {
+  const [draft, setDraft] = useState<any>(() => initialOwner && mode === 'owners' ? withQuestionDefaults(initialOwner, data, 'Angariação') : null), [error, setError] = useState(''), [search, setSearch] = useState('');
   const owners = mode === 'owners';
   const [campaignKind, setCampaignKind] = useState('Angariação');
   const [ownerView, setOwnerView] = useState('Em acompanhamento');
@@ -21,25 +21,81 @@ export function AcquisitionWorkspace({ mode, data, save, busy, transport, initia
   const input = (key: string, label: string, required = false, type = 'text') => <Field label={label}><input required={required} type={type} min={type === 'number' ? 0 : undefined} value={draft[key] ?? ''} onChange={e => set(key, type === 'number' ? Number(e.target.value) : e.target.value)}/></Field>;
   const select = (key: string, label: string, values: string[]) => <Field label={label}><select disabled={key === 'kind' && !!draft.id} value={draft[key] || values[0]} onChange={e => key === 'kind' ? setDraft((d: any) => withQuestionDefaults({ ...d, id: undefined, kind: e.target.value, questionVersionId: undefined, questionSnapshot: undefined }, data, e.target.value === 'Angariação' ? 'Angariação' : 'Compradores')) : set(key, e.target.value)}>{values.map(v => <option key={v}>{v}</option>)}</select></Field>;
   const [filter, setFilter] = useState(initialFilter || 'Todas as origens');
+  const [origin, setOrigin] = useState('all');
+  const [assigned, setAssigned] = useState('all');
+  const [kind, setKind] = useState('all');
+  const [period, setPeriod] = useState('all');
+  const [view, setView] = useState<'cards' | 'table'>('cards');
   const bookings = data.bookings || [];
+  const byOwner = indexBookings(bookings);
+  const links = new Map<string,string>([['qamar','Funil Qamar'],['manual','Angariação direta']]);
+  for (const c of data.campaigns) if (c.kind === 'Angariação') links.set('campaign:' + c.id, c.name);
+  for (const o of data.owners) links.set(originId(o), originLabel(o, data.campaigns));
+  const reset = () => {
+    setSearch(''); setOrigin('all'); setAssigned('all'); setOwnerView('Em acompanhamento');
+    setKind('all'); setPeriod('all'); setFilter('Todas as origens');
+  };
+  const convert = (o: any) => save('convertOwner', { id: o.id }, 'Imóvel criado na carteira. Confirme o preço e as condições.').catch(() => {});
+  const receivedAfter = period === 'all' ? 0 : Date.now() - Number(period) * 86400000;
+
   const match = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt').replace(/\s/g, '');
   const sourceRows = (owners ? data.owners : data.campaigns).filter(r => {
     if (!owners) return r.kind === campaignKind && match([r.name, r.slug].join(' ')).includes(match(search));
+    if (origin !== 'all' && originId(r) !== origin) return false;
+    if (assigned !== 'all' && r.assignedTo !== assigned) return false;
+    if (kind !== 'all' && r.propertyType !== kind) return false;
+    if (receivedAfter && !(Date.parse(r.createdAt) >= receivedAfter)) return false;
     const archived = r.stage === 'Base de informação';
     if (ownerView !== 'Todos' && (ownerView === 'Sem enquadramento') !== archived) return false;
-    return match([r.name, r.phone, r.zone, r.assignedTo, r.propertyType, r.funnel?.origem,
+    return match([r.name, r.phone, r.zone, r.assignedTo, r.assignedTo === 'Queirós' ? 'André' : '', r.propertyType, originLabel(r, data.campaigns), r.funnel?.origem,
       ...Object.values(r.funnel?.dados || {}), ...Object.values(r.funnel?.campanha || {})].join(' ')).includes(match(search));
   });
-  const rows = owners ? sourceRows.filter(o => sameFilter(filter, o, bookings))
-    .sort((a, b) => Number(followUp(b, bookings).callback) - Number(followUp(a, bookings).callback)) : sourceRows;
+  const rows = owners ? sourceRows.filter(o => sameFilter(filter, o, byOwner.get(o.id) || []))
+    .sort((a, b) => {
+      const rankA = ownerPriority(a, byOwner.get(a.id) || []), rankB = ownerPriority(b, byOwner.get(b.id) || []);
+      return rankA - rankB || (rankA < 3 ? 1 : -1) * (Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    }) : sourceRows;
   return <>
-    {owners ? <FollowUpFilters owners={sourceRows} bookings={bookings} selected={filter} change={setFilter}/> : <><div className="campaign-filters" aria-label="Objetivo das campanhas">{['Angariação', 'Imóvel'].map(kind => <button key={kind} aria-pressed={campaignKind === kind} onClick={() => { setCampaignKind(kind); setSearch(''); }}>{kind === 'Angariação' ? 'Angariação contínua' : 'Anúncios de cada imóvel'} ({data.campaigns.filter(c => c.kind === kind).length})</button>)}</div><div className="workflow-guide"><strong>{campaignKind === 'Angariação' ? 'Campanhas permanentes para captar imóveis' : 'Uma página para cada imóvel anunciado'}</strong><p>{campaignKind === 'Angariação' ? 'Estas páginas recebem proprietários durante todo o ano. Cada campanha tem as suas perguntas e o seu Pixel.' : 'Escolha o imóvel, o conjunto de perguntas e o Pixel. Os compradores recebidos entram na lista única do CRM.'} A publicação da página não ativa anúncios; os anúncios são geridos no Meta Ads.</p></div></>}
-    <div className="filterbar"><label className="search-field"><Search size={17}/><input placeholder={owners ? 'Nome, telefone, zona ou campanha' : 'Nome da campanha ou página'} aria-label="Pesquisar" value={search} onChange={e => setSearch(e.target.value)}/></label>{owners && <select aria-label="Estado das angariações" value={ownerView} onChange={e => setOwnerView(e.target.value)}>{['Em acompanhamento', 'Sem enquadramento', 'Todos'].map(v => <option key={v}>{v}</option>)}</select>}{owners && <a className="secondary" href="https://clientes.qamar.pt/angariar" target="_blank" rel="noreferrer">Página de angariação <ExternalLink size={15}/></a>}<button className="primary" onClick={() => edit(owners ? { answers: {}, propertyType: 'Apartamento', stage: 'Novo' } : { kind: campaignKind, headline: campaignKind === 'Angariação' ? 'A sua casa pode ser a próxima escolha de alguém.' : 'Encontre o seu próximo imóvel.', published: false, enabled: false })}><Plus size={17}/>{owners ? 'Novo proprietário' : 'Nova página'}</button></div>
+    {owners ? <section className="q-owner-tools" aria-label="Gestão das angariações">
+      <div className="q-owner-toolbar">
+        <OwnerLinks/>
+        <button className="primary" onClick={() => edit({answers:{},propertyType:'Apartamento',stage:'Novo'})}><Plus size={16}/>Novo proprietário</button>
+      </div>
+      <div className="q-owner-toolbar">
+        <label className="search-field"><Search size={16}/><input aria-label="Pesquisar angariações" placeholder="Nome, telefone, zona ou campanha" value={search} onChange={e => setSearch(e.target.value)}/></label>
+        <select aria-label="Origem da angariação" value={origin} onChange={e=>setOrigin(e.target.value)}>
+          <option value="all">Todas as origens</option>
+          {Array.from(links).map(([id,name])=><option key={id} value={id}>{name}</option>)}
+        </select>
+        <select aria-label="Estado das angariações" value={ownerView} onChange={e => setOwnerView(e.target.value)}>
+          {['Em acompanhamento','Sem enquadramento','Todos'].map(v=><option key={v}>{v}</option>)}
+        </select>
+      </div>
+      <div className="q-owner-toolbar">
+        <select aria-label="Responsável" value={assigned} onChange={e=>setAssigned(e.target.value)}><option value="all">Toda a equipa</option><option>Hugo</option><option value="Queirós">André</option></select>
+        <select aria-label="Tipo de imóvel" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">Todos os imóveis</option>{PROPERTY_TYPES.map(v=><option key={v}>{v}</option>)}</select>
+        <select aria-label="Data de entrada" value={period} onChange={e=>setPeriod(e.target.value)}><option value="all">Todo o período</option><option value="1">Últimas 24 h</option><option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option></select>
+        <button type="button" className="text-button" onClick={reset}>Limpar filtros</button>
+      </div>
+      <FollowUpFilters owners={sourceRows} byOwner={byOwner} selected={filter} change={setFilter}/>
+      <div className="q-owner-toolbar q-owner-view">
+        <strong aria-live="polite">{rows.length} {rows.length === 1 ? 'angariação' : 'angariações'}</strong>
+        <div role="group" aria-label="Vista das angariações">
+          <button type="button" aria-pressed={view === 'cards'} onClick={()=>setView('cards')}>Fichas</button>
+          <button type="button" aria-pressed={view === 'table'} onClick={()=>setView('table')}>Tabela</button>
+        </div>
+      </div>
+    </section> : <><div className="campaign-filters" aria-label="Objetivo das campanhas">{['Angariação', 'Imóvel'].map(kind => <button key={kind} aria-pressed={campaignKind === kind} onClick={() => { setCampaignKind(kind); setSearch(''); }}>{kind === 'Angariação' ? 'Angariação contínua' : 'Anúncios de cada imóvel'} ({data.campaigns.filter(c => c.kind === kind).length})</button>)}</div><div className="workflow-guide"><strong>{campaignKind === 'Angariação' ? 'Campanhas permanentes para captar imóveis' : 'Uma página para cada imóvel anunciado'}</strong><p>{campaignKind === 'Angariação' ? 'Estas páginas recebem proprietários durante todo o ano. Cada campanha tem as suas perguntas e o seu Pixel.' : 'Escolha o imóvel, o conjunto de perguntas e o Pixel. Os compradores recebidos entram na lista única do CRM.'} A publicação da página não ativa anúncios; os anúncios são geridos no Meta Ads.</p></div></>}
+    {!owners && <div className="filterbar"><label className="search-field"><Search size={17}/><input placeholder="Nome da campanha ou página" aria-label="Pesquisar" value={search} onChange={e => setSearch(e.target.value)}/></label><button className="primary" onClick={() => edit({ kind: campaignKind, headline: campaignKind === 'Angariação' ? 'A sua casa pode ser a próxima escolha de alguém.' : 'Encontre o seu próximo imóvel.', published: false, enabled: false })}><Plus size={17}/>Nova página</button></div>}
     {!owners && <div className="med-notice"><Radio size={18}/>Cada contacto mantém a página de origem. Os sinais de qualidade seguem apenas para o Pixel dessa página.</div>}
-    {owners ? <div className="table-wrap"><table><thead><tr><th>Proprietário</th><th>Imóvel</th><th>Origem e acompanhamento</th><th>Triagem</th><th>Etapa</th><th/></tr></thead><tbody>{rows.map(o => <tr key={o.id}><td><button className="name-button" onClick={() => edit(o)}>{o.name}</button><small><a href={`tel:${o.phone}`}>{o.phone}</a></small><small>{o.assignedTo === 'Queirós' ? 'André' : o.assignedTo}</small></td><td>{funnelSummary(o)}<small>{o.zone}</small>{o.askingPrice > 0 && <small>{o.askingPrice.toLocaleString('pt-PT')} €{o.funnel?.origem ? ' líquidos' : ''}</small>}</td><td>{data.campaigns.find(c => c.id === o.campaignId)?.name || (o.funnel?.origem ? 'Funil de angariação' : 'Angariação direta')}<small>{o.funnel?.campanha?.utm_campaign}</small><FollowUpCell o={o} bookings={bookings}/></td><td>{o.screening}<small>{o.callValidatedAt ? 'Chamada validada' : 'Por validar'}</small></td><td><span className="med-badge">{o.stage}</span></td><td><button className="secondary" onClick={() => edit(o)}><Pencil size={15}/>Abrir</button>{o.stage === 'Contrato assinado' && !o.propertyId && <button className="text-button" disabled={busy} onClick={() => save('convertOwner', { id: o.id }, 'Imóvel criado na carteira. Confirme o preço e as condições.').catch(() => {})}>Criar imóvel <ArrowRight size={15}/></button>}</td></tr>)}</tbody></table>{!rows.length && <div className="med-empty"><EmptyIllustration normal="home"/><h3>Sem angariações nesta seleção.</h3><p>Experimente outra pesquisa ou selecione Todas as origens.</p></div>}</div>
+    {owners ? view === 'cards' && rows.length ? <div className="q-owner-list">
+      {rows.map(o => <OwnerCard key={o.id} o={o} campaigns={data.campaigns} bookings={byOwner.get(o.id) || []}
+        busy={busy} edit={()=>edit(o)} agenda={()=>openAgenda?.(o)} convert={()=>convert(o)}/>)}
+    </div> : <div className="table-wrap"><table><thead><tr><th>Proprietário</th><th>Imóvel</th><th>Origem e acompanhamento</th><th>Triagem</th><th>Etapa</th><th/></tr></thead><tbody>{rows.map(o => <tr key={o.id}><td><button className="name-button" onClick={() => edit(o)}>{o.name}</button><small><a href={`tel:${o.phone}`}>{o.phone}</a></small><small>{o.assignedTo === 'Queirós' ? 'André' : o.assignedTo}</small></td><td>{funnelSummary(o)}<small>{o.zone}</small>{o.askingPrice > 0 && <small>{o.askingPrice.toLocaleString('pt-PT')} €{o.funnel?.origem ? ' líquidos' : ''}</small>}</td><td>{originLabel(o, data.campaigns)}<small>{o.funnel?.campanha?.utm_campaign}</small><FollowUpCell o={o} bookings={byOwner.get(o.id) || []}/></td><td>{o.screening}<small>{o.callValidatedAt ? 'Chamada validada' : 'Por validar'}</small></td><td><span className="med-badge">{o.stage}</span></td><td><button className="secondary" onClick={() => edit(o)}><Pencil size={15}/>Abrir</button>{o.stage !== 'Base de informação' && <button className="text-button" onClick={()=>openAgenda?.(o)}>Agenda</button>}{o.stage === 'Contrato assinado' && !o.propertyId && <button className="text-button" disabled={busy} onClick={() => convert(o)}>Criar imóvel <ArrowRight size={15}/></button>}</td></tr>)}</tbody></table>{!rows.length && <div className="med-empty"><EmptyIllustration normal="home"/><h3>{data.owners.length ? 'Sem angariações nesta seleção.' : 'Ainda não há angariações.'}</h3>
+      {data.owners.length ? <button className="text-button" onClick={reset}>Limpar filtros</button> : <p>As candidaturas entram aqui com as respostas e o pedido de contacto ou avaliação.</p>}</div>}</div>
     : <div className="property-grid">{rows.map(c => { const contacts = c.kind === 'Angariação' ? data.owners.filter(o => o.campaignId === c.id) : data.acquisitions.filter(a => a.campaignId === c.id); return <article className="property-item" key={c.id}><div className="property-head"><span className="med-badge">{c.kind}</span><button className="icon-button" aria-label={`Editar ${c.name}`} onClick={() => edit(c)}><Pencil size={16}/></button></div><h2>{c.name}</h2><p>{c.kind === 'Imóvel' ? data.properties.find(p => p.id === c.propertyId)?.title : 'Captação contínua de proprietários'}</p><p><strong>{contacts.length}</strong> contactos · {data.events.filter(e => e.campaignId === c.id && e.status === 'sent').length} sinais aceites</p><p>Pixel: <strong>{c.pixelId || 'Por configurar'}</strong></p><span className={`med-badge ${c.integration?.configured && c.enabled ? 'green' : 'amber'}`}>{!c.integration?.configured ? 'Ligação por configurar' : !c.enabled ? 'Envio desativado' : c.testCode ? 'Modo de teste' : 'Envio configurado'}</span><footer>{c.published ? <a className="text-button" href={`/p/${c.slug}`} target="_blank" rel="noreferrer">/p/{c.slug} <ExternalLink size={15}/></a> : <span>Rascunho · /p/{c.slug}</span>}</footer></article>; })}{!rows.length && <div className="med-empty"><Radio size={25}/><h3>Uma página para cada campanha.</h3><p>Crie a página de angariação e as páginas dos imóveis anunciados.</p></div>}</div>}
     {draft && <Modal title={owners ? 'Ficha de angariação' : 'Página e destino Meta'} onClose={() => setDraft(null)}><form onSubmit={async e => { e.preventDefault(); setError(''); try { await save(owners ? 'saveOwner' : 'saveCampaign', draft); setDraft(null); } catch (e: any) { setError(e.message); } }}><div className="modal-content">{error && <div className="med-alert" role="alert">{error}</div>}
-      {owners ? <>{draft.funnel?.origem && <ApplicationPanel o={draft} bookings={bookings} complete={v => set('completeCallback', v)}/>}<div className="editor-heading"><span className="med-badge">Triagem: {screenOwner(draft)}</span></div><div className="form-grid">{input('name', 'Nome', true)}{input('phone', 'Telemóvel', true, 'tel')}{input('email', 'Email', false, 'email')}{input('zone', 'Localidade', true)}{select('propertyType', 'Tipo de imóvel', PROPERTY_TYPES)}{input('askingPrice', draft.funnel?.origem ? 'Valor líquido pretendido (€)' : 'Preço pretendido (€)', false, 'number')}{select('stage', 'Etapa', OWNER_STAGES)}<Field label="Responsável"><select value={draft.assignedTo || 'Hugo'} onChange={e => set('assignedTo', e.target.value)}><option>Hugo</option><option value="Queirós">André</option></select></Field><Field label="Página de origem"><select disabled={!!draft.id} value={draft.campaignId || ''} onChange={e => set('campaignId', e.target.value)}><option value="">{draft.funnel?.origem ? 'Qamar · /angariar' : 'Angariação direta'}</option>{data.campaigns.filter(c => c.kind === 'Angariação').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field></div>
+      {owners ? <>{draft.funnel?.origem && <ApplicationPanel o={draft} bookings={bookings} complete={v => set('completeCallback', v)}/>}<div className="editor-heading"><span className="med-badge">Triagem: {screenOwner(draft)}</span></div><div className="form-grid">{input('name', 'Nome', true)}{input('phone', 'Telemóvel', true, 'tel')}{input('email', 'Email', false, 'email')}{input('zone', 'Localidade', true)}{select('propertyType', 'Tipo de imóvel', PROPERTY_TYPES)}{input('askingPrice', draft.funnel?.origem ? 'Valor líquido pretendido (€)' : 'Preço pretendido (€)', false, 'number')}{select('stage', 'Etapa', OWNER_STAGES)}<Field label="Responsável"><select value={draft.assignedTo || 'Hugo'} onChange={e => set('assignedTo', e.target.value)}><option>Hugo</option><option value="Queirós">André</option></select></Field><Field label="Página de origem"><select disabled={!!draft.id} value={draft.campaignId || ''} onChange={e => set('campaignId', e.target.value)}><option value="">{draft.campaignId ? 'Angariação direta' : originLabel(draft, data.campaigns)}</option>{data.campaigns.filter(c => c.kind === 'Angariação').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field></div>
       {draft.funnel?.respostas?.length > 0 && <><h3 className="form-section">Respostas no funil de angariação</h3><dl className="funnel-answers">{draft.funnel.respostas.map((r: any, i: number) => <div key={i}><dt>{r.pergunta}</dt><dd>{r.resposta}</dd></div>)}</dl></>}
       <QuestionSelector data={data} kind="Angariação" value={draft} reassessment onChange={fields => setDraft((d: any) => ({ ...d, ...fields }))}/><h3 className="form-section">{questionSnapshot(draft, 'Angariação').name} · v{questionSnapshot(draft, 'Angariação').version}</h3><div className="question-list">{questionSnapshot(draft, 'Angariação').questions.map(q => <fieldset key={q.key}><legend>{q.label}</legend><div>{[true, false, null].map(v => <label key={String(v)}><input type="radio" name={q.key} checked={(draft.answers?.[q.key] ?? null) === v} onChange={() => set('answers', { ...draft.answers, [q.key]: v })}/>{v === null ? 'Por confirmar' : v ? 'Sim' : 'Não'}</label>)}</div></fieldset>)}</div>
       <label className="check-line validation-check"><input type="checkbox" checked={draft.validateCall || false} disabled={screenOwner(draft) !== 'Elegível'} onChange={e => set('validateCall', e.target.checked)}/>Confirmei estes dados numa chamada com o proprietário.</label><label className="check-line"><input type="checkbox" checked={draft.marketingConsent || false} onChange={e => set('marketingConsent', e.target.checked)}/>Autorização de medição publicitária registada</label>{draft.id && <QuestionHistory id={draft.id} transport={transport}/>}<Field label="Notas"><textarea rows={4} value={draft.notes || ''} onChange={e => set('notes', e.target.value)}/></Field></>
