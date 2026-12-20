@@ -7,7 +7,7 @@ import { EntityEditor, Modal, Field, type Editor } from './editors';
 import './workspace.css';
 import { AcquisitionWorkspace } from './acquisition-ui';
 import { QuestionLibrary } from './question-ui';
-import { followUp } from './followup';
+import { indexBookings, ownerMetrics } from './followup';
 import { AgendaView } from './agenda-ui';
 import './questions.css';
 import './navigation.css';
@@ -81,7 +81,9 @@ function WorkspaceContent({ previewData, previewTransport }: { previewData?: Med
   async function logout() { const r = await fetch('/api/auth/session', { method: 'DELETE' }); if (r.ok) { setSession(null); setData(null); } else setError('Não foi possível terminar a sessão.'); }
   async function copyLink(partner?: Partner) { try { await navigator.clipboard.writeText(`${window.location.origin}/comprar${partner ? `?ref=${partner.code}` : ''}`); setNotice('Ligação copiada.'); } catch { setError('Não foi possível copiar a ligação.'); } }
   const [ownerFilter, setOwnerFilter] = useState('Todas as origens');
-  const navigate = (next: Tab, filter = 'Todas as origens') => { setOwnerFilter(filter); setTab(next); setMobileMenu(false); setSearch(''); setStage('Todas as etapas'); setSource('Todas as origens'); };
+  const [agendaOwner, setAgendaOwner] = useState('');
+  const [openOwnerId, setOpenOwnerId] = useState('');
+  const navigate = (next: Tab, filter = 'Todas as origens') => { setAgendaOwner(''); setOpenOwnerId(''); setOwnerFilter(filter); setTab(next); setMobileMenu(false); setSearch(''); setStage('Todas as etapas'); setSource('Todas as origens'); };
   const addBuyer = () => setEditor({ kind: 'buyer', data: { name: '', phone: '', zones: [], propertyTypes: [], answers: {}, assignedTo: session || 'Hugo' } });
   const openBuyer = (buyer: Buyer) => setEditor({ kind: 'buyer', data: buyer });
   const hasNewOrigin = (b: Buyer) => data?.acquisitions.some(a => a.buyerId === b.id && a.screening === 'Elegível' && (!b.callValidatedAt || new Date(a.createdAt) > new Date(b.callValidatedAt)));
@@ -100,14 +102,15 @@ function WorkspaceContent({ previewData, previewTransport }: { previewData?: Med
   const title = tabs.find(t => t.id === tab)!.label;
   const area = areas.find(a => a.tabs.includes(tab))!;
   const ownerPending = data?.owners.filter(o => !o.callValidatedAt && o.stage !== 'Base de informação') || [];
-  const callbackCount = data?.owners.filter(o => followUp(o, data.bookings || []).callback).length || 0;
+  const queue = ownerMetrics(data?.owners || [], indexBookings(data?.bookings || []));
+  const callbackCount = queue.calls;
   const hojeISO = new Date().toISOString().slice(0, 10);
   const proximasAvaliacoes = (data?.bookings || []).filter(b => b.date >= hojeISO && !['Cancelada', 'Realizada'].includes(b.status)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   const launch = data?.launches.find(l => l.id === activeLaunch), reward = data?.referrals.find(r => r.id === rewardConfirm);
   return <div className="med-root">
     {mobileMenu && <button className="sidebar-shade" aria-label="Fechar navegação" onClick={() => setMobileMenu(false)}/>}
     <aside className={`med-sidebar ${mobileMenu ? 'open' : ''}`}>
-      <a className="med-brand" href="#" onClick={e => { e.preventDefault(); navigate('overview'); }}><BrandMark/><span>AH <strong>Mediação</strong><small>REGIÃO DE AVEIRO</small></span></a>
+      <a className="med-brand" href="#" onClick={e => { e.preventDefault(); navigate('overview'); }}><BrandMark/></a>
       <div className="workspace-label">ESPAÇO COMERCIAL <span>2027</span></div>
       <nav aria-label="Navegação principal">{areas.map(item => <button key={item.id} className={area.id === item.id ? 'selected' : ''} aria-current={area.id === item.id ? 'page' : undefined} onClick={() => navigate(item.tabs[0])}><item.icon size={19}/><span>{item.label}</span>{item.id === 'contacts' && pending.length > 0 && <b aria-label={`${pending.length} por qualificar`}>{pending.length}</b>}</button>)}</nav>
       <div className="sidebar-goal"><div><Target size={16}/><span>Objetivo 2027</span><strong>{sold2027}/65</strong></div><progress max="65" value={sold2027}/><small>Vendas concluídas</small></div>
@@ -119,18 +122,27 @@ function WorkspaceContent({ previewData, previewTransport }: { previewData?: Med
       {error && <div className="med-alert" role="alert"><span>{error}</span><button className="icon-button" title="Fechar aviso" onClick={() => setError('')}><X size={16}/></button></div>}
       {notice && <div className="med-notice" role="status"><CheckCircle2 size={17}/><span>{notice}</span><button className="icon-button" title="Fechar aviso" onClick={() => setNotice('')}><X size={16}/></button></div>}
       {!data ? <><Empty title={error ? 'Não foi possível carregar o CRM' : 'A carregar o espaço comercial…'}/>{error && <button className="secondary" onClick={refresh}>Tentar novamente</button>}</> : <>
-        <div className="page-heading"><div><div className="eyebrow">AH MEDIAÇÃO · {theme === 'gotham' ? 'CENTRO DE OPERAÇÕES' : 'ESPAÇO DA EQUIPA'}</div><h1>{tab === 'overview' ? `Bom trabalho, ${userLabel(session)}.` : area.label}</h1><p>{area.tabs.length > 1 ? area.description : ({ results: 'Acompanhe o funil e a conversão de cada origem.', questions: 'Conjuntos reutilizáveis, regras de qualificação e versões preservadas.', owners: 'Proprietários, chamadas e contratos de mediação.', agenda: 'Avaliações marcadas no funil e pela equipa.', campaigns: 'Angariação contínua e anúncios de cada imóvel, com origens separadas.', overview: 'Comece pelos contactos pendentes. Depois, acompanhe os próximos negócios.', screening: 'Contactos recebidos e chamadas por validar.', buyers: 'Uma lista única, mesmo quando o imóvel anunciado não é o certo.', properties: 'Angariações, mediação e construção de raiz.', launches: 'Primeiro a lista. Depois o mercado.', partners: 'A rede que traz os próximos compradores.', referrals: 'Da indicação ao CPCV, com cada prémio acompanhado.', bank: 'Contactos sem enquadramento atual, preservados para acompanhamento.', meta: 'Só a qualidade confirmada pela equipa gera um sinal.' })[tab]}</p></div><div className="heading-actions">
-          {['overview', 'screening', 'buyers', 'bank'].includes(tab) && <><button className="secondary" onClick={() => copyLink()}><Copy size={16}/>Link de captação</button><button className="primary" onClick={addBuyer}><Plus size={17}/>Novo comprador</button></>}
+        <div className="page-heading"><div><div className="eyebrow">QAMAR PROPERTIES · {theme === 'gotham' ? 'CENTRO DE OPERAÇÕES' : 'ESPAÇO DA EQUIPA'}</div><h1>{tab === 'overview' ? `Bom trabalho, ${userLabel(session)}.` : tab === 'owners' || tab === 'agenda' ? title : area.label}</h1><p>{tab === 'owners' ? 'Acompanhe cada proprietário desde a candidatura até ao contrato.' : tab === 'agenda' ? 'Disponibilidade da equipa e avaliações no imóvel, em hora de Lisboa.' : area.tabs.length > 1 ? area.description : ({ results: 'Acompanhe o funil e a conversão de cada origem.', questions: 'Conjuntos reutilizáveis, regras de qualificação e versões preservadas.', owners: 'Proprietários, chamadas e contratos de mediação.', agenda: 'Avaliações marcadas no funil e pela equipa.', campaigns: 'Angariação contínua e anúncios de cada imóvel, com origens separadas.', overview: 'Comece pelos contactos pendentes. Depois, acompanhe os próximos negócios.', screening: 'Contactos recebidos e chamadas por validar.', buyers: 'Uma lista única, mesmo quando o imóvel anunciado não é o certo.', properties: 'Angariações, mediação e construção de raiz.', launches: 'Primeiro a lista. Depois o mercado.', partners: 'A rede que traz os próximos compradores.', referrals: 'Da indicação ao CPCV, com cada prémio acompanhado.', bank: 'Contactos sem enquadramento atual, preservados para acompanhamento.', meta: 'Só a qualidade confirmada pela equipa gera um sinal.' })[tab]}</p></div><div className="heading-actions">
+          {['overview', 'screening', 'buyers', 'bank'].includes(tab) && <><button className="secondary" onClick={() => copyLink()}><Copy size={16}/>Link de compradores</button><button className="primary" onClick={addBuyer}><Plus size={17}/>Novo comprador</button></>}
           {tab === 'properties' && <button className="primary" onClick={() => setEditor({ kind: 'property', data: {} })}><Plus size={17}/>Novo imóvel</button>}
           {tab === 'partners' && <button className="primary" onClick={() => setEditor({ kind: 'partner', data: { kind: 'Profissional', reward: 2000, active: true } })}><Plus size={17}/>Novo parceiro</button>}
           {tab === 'launches' && <button className="primary" disabled={!data.properties.length} onClick={() => setEditor({ kind: 'launch', data: { status: 'Planeado' } })}><Plus size={17}/>Agendar lançamento</button>}
         </div></div>
         {area.tabs.length > 1 && <nav className="section-tabs" aria-label={`Secções de ${area.label}`}>{area.tabs.map(id => { const item = tabs.find(t => t.id === id)!; return <button key={id} aria-current={tab === id ? 'page' : undefined} className={tab === id ? 'active' : ''} onClick={() => navigate(id)}>{item.label}{id === 'screening' && pending.length > 0 && <span>{pending.length}</span>}</button>; })}</nav>}
-        {(tab === 'owners' || tab === 'campaigns') && <AcquisitionWorkspace key={tab + ownerFilter} initialFilter={ownerFilter} mode={tab} data={data} save={mutate} busy={busy} transport={transport}/>}
-        {tab === 'agenda' && <AgendaView data={data} save={mutate} busy={busy}/>}
+        {(tab === 'owners' || tab === 'campaigns') && <AcquisitionWorkspace key={tab + ownerFilter} initialFilter={ownerFilter} initialOwner={openOwnerId ? data.owners.find(o => o.id === openOwnerId) : undefined}
+          openAgenda={o => { navigate('agenda'); setAgendaOwner(o.id); }} mode={tab} data={data} save={mutate} busy={busy} transport={transport}/>}
+        {tab === 'agenda' && <AgendaView data={data} save={mutate} busy={busy} initialOwnerId={agendaOwner}
+          openOwner={id => { navigate('owners'); setOpenOwnerId(id); }}/>}
         {tab === 'questions' && <QuestionLibrary data={data} save={mutate} busy={busy}/>}
         {tab === 'overview' && <>
-          <div className="acquisition-pulse dimensional-hero"><div className="hero-copy"><span className="hero-kicker">{theme === 'gotham' ? 'A PRÓXIMA MISSÃO COMEÇA AQUI' : 'ESPAÇO PARA O PRÓXIMO NEGÓCIO'}</span><h2>Angariação contínua</h2><p>{ownerPending.length} proprietários por validar · {callbackCount} pedidos de chamada por responder</p><button className="secondary" onClick={() => navigate('owners')}>Acompanhar angariações <ArrowRight size={16}/></button></div><div className="hero-object" aria-hidden="true"><img src={`/images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}.webp`} srcSet={`/images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}-small.webp 480w, /images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}.webp 960w`} sizes="(max-width: 760px) 300px, 420px" width={960} height={640} alt="" fetchPriority="high" decoding="async"/></div></div>
+          <div className="acquisition-pulse dimensional-hero"><div className="hero-copy"><span className="hero-kicker">PROPRIETÁRIOS · REGIÃO DE AVEIRO</span><h2>Angariação</h2>
+          <p>{ownerPending.length} por validar · {queue.booked} com avaliação</p>
+          <div className="q-priorities">
+            <button type="button" onClick={() => navigate('owners','Chamada pedida')}>{queue.calls} {queue.calls === 1 ? 'chamada pedida' : 'chamadas pedidas'}</button>
+            <button type="button" onClick={() => navigate('owners','Sem marcação')}>{queue.unbooked} sem marcação</button>
+            {queue.reschedule > 0 && <button type="button" onClick={() => navigate('owners','Reagendar')}>{queue.reschedule} a reagendar</button>}
+          </div>
+          <button className="secondary" onClick={() => navigate('owners')}>Acompanhar angariações <ArrowRight size={16}/></button></div><div className="hero-object" aria-hidden="true"><img src={`/images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}.webp`} srcSet={`/images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}-small.webp 480w, /images/crm/${theme === 'gotham' ? 'gotham-architecture' : 'architecture-copper'}.webp 960w`} sizes="(max-width: 760px) 300px, 420px" width={960} height={640} alt="" fetchPriority="high" decoding="async"/></div></div>
           <div className="metric-band">{[
             { label: 'Compradores qualificados', value: qualified.length, sub: 'Chamada validada', icon: Users, color: 'green' },
             { label: 'Por contactar', value: pending.length, sub: 'Compradores por qualificar', icon: Phone, color: 'amber' },
@@ -184,5 +196,5 @@ function WorkspaceContent({ previewData, previewTransport }: { previewData?: Med
 function Login({ onLogin }: { onLogin: (user: string) => void }) {
   const [user, setUser] = useState('Hugo'), [password, setPassword] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   async function submit(e: React.FormEvent) { e.preventDefault(); setBusy(true); setError(''); try { const r = await fetch('/api/auth/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user, password }) }); const body = await r.json(); if (!r.ok) throw new Error(body.error); setPassword(''); onLogin(body.user); } catch (e: any) { setError(e.message || 'Não foi possível iniciar sessão.'); } finally { setBusy(false); } }
-  return <div className="med-root med-login"><div className="login-theme"><ThemeSwitch/></div><div className="login-brand"><BrandMark/><strong>AH Mediação</strong><span>Região de Aveiro</span></div><form onSubmit={submit}><div className="eyebrow">ESPAÇO DA EQUIPA</div><h1>Bem-vindo de volta.</h1><p>Mediação e construção de raiz.</p><Field label="Perfil"><select value={user} onChange={e => setUser(e.target.value)}><option>Hugo</option><option value="Queirós">André</option></select></Field><Field label="Palavra-passe"><input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)}/></Field>{error && <p role="alert" className="med-alert">{error}</p>}<button className="primary" disabled={busy}>{busy ? 'A entrar…' : 'Entrar no CRM'}<ArrowRight size={17}/></button><small><ShieldCheck size={15}/>Acesso reservado à equipa</small></form></div>;
+  return <div className="med-root med-login"><div className="login-theme"><ThemeSwitch/></div><div className="login-brand"><BrandMark/><span>Região de Aveiro</span></div><form onSubmit={submit}><div className="eyebrow">ESPAÇO DA EQUIPA</div><h1>Bem-vindo de volta.</h1><p>Mediação e construção de raiz.</p><Field label="Perfil"><select value={user} onChange={e => setUser(e.target.value)}><option>Hugo</option><option value="Queirós">André</option></select></Field><Field label="Palavra-passe"><input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)}/></Field>{error && <p role="alert" className="med-alert">{error}</p>}<button className="primary" disabled={busy}>{busy ? 'A entrar…' : 'Entrar no CRM'}<ArrowRight size={17}/></button><small><ShieldCheck size={15}/>Acesso reservado à equipa</small></form></div>;
 }
