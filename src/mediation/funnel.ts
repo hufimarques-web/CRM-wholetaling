@@ -1,74 +1,131 @@
-import { saveOwner } from './owners';
-import { normalizePhone, PROPERTY_TYPES } from './domain.mjs';
+import { ownerTransaction, saveOwnerInTransaction } from './owners';
+import { normalizePhone } from './domain.mjs';
 import { resolveQuestions } from './questions';
 import { InputError, str } from './validation';
-import { ate, disponibilidade, horario, isoDia, isoHora } from './agenda';
+import { ate, disponibilidade, horario, isoDia, isoHora, DIAS_A_MOSTRAR } from './agenda';
 
-// Regras da ligação ao funil de angariação. A rota app/api/funil só trata da autenticação.
+const actor = 'Funil de angariação';
+const day = 86400000;
+export const lisbonDate = (now: number) => new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(now);
+
+function validDate(date: string) {
+  return isoDia.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+}
 
 export async function funnelAvailability(db: any, desde: string, now = Date.now()) {
-  const diff = (Date.parse(desde) - now) / 864e5;
-  if (!isoDia.test(desde) || diff < -2 || diff > 60) throw new InputError('Data inválida.');
+  const diff = (Date.parse(desde) - now) / day;
+  if (!validDate(desde) || diff < -2 || diff > 60) throw new InputError('Data inválida.');
   const ocupadas = await db.ownerBooking.findMany({
     where: { date: { gte: desde, lte: ate(desde) }, status: { not: 'Cancelada' } }, select: { date: true, time: true },
   });
   return { ok: true, dias: disponibilidade(desde, ocupadas) };
 }
 
-export async function funnelCandidatura(db: any, lead: any, respostas: any) {
+function fields(lead: any, keys: string[]) {
+  const result: Record<string, string> = {};
+  for (const key of keys) {
+    const value = str(lead?.[key], 200);
+    if (value) result[key] = value;
+  }
+  return result;
+}
+
+export async function funnelCandidatura(db: any, lead: any, respostas: any, contexto?: any) {
   if (!lead || typeof lead !== 'object') throw new InputError('Candidatura inválida.');
   const phone = normalizePhone(str(lead.tel, 30, true));
   if (!phone) throw new InputError('Telemóvel inválido.');
   const propertyType = str(lead.tipo, 40, true);
-  if (!PROPERTY_TYPES.includes(propertyType)) throw new InputError('Tipo de imóvel inválido.');
-
-  // Repetição do mesmo envio (ou duplo clique): devolve a angariação já criada.
-  const since = new Date(Date.now() - 86400000);
-  const existing = await db.ownerLead.findFirst({ where: { phone, createdAt: { gte: since } }, select: { id: true } });
-  if (existing) return { accepted: true, ref: existing.id, repeated: true };
-  if (await db.ownerLead.count({ where: { createdAt: { gte: new Date(Date.now() - 3600000) } } }) >= 100) throw new InputError('Tente novamente mais tarde.', 429);
-
-  // Respostas do funil → perguntas de triagem do CRM (só as que existem no conjunto ativo).
-  const { questionSnapshot } = await resolveQuestions(db, 'Angariação');
-  // O funil só deixa submeter quem passa nas regras (é dono, está na região,
-  // já decidiu vender e quer a Qamar), por isso uma candidatura recebida satisfaz
-  // as perguntas de triagem.
-  const known: Record<string, boolean> = {
-    contact: true,
-    authority: typeof lead.dono === 'string' && lead.dono !== 'Não',
-    area: !!lead.concelho,
-    mediation: true,
-  };
-  const answers: Record<string, boolean> = {};
-  for (const q of questionSnapshot.questions) if (q.key in known) answers[q.key] = known[q.key];
-
+  if (!['Apartamento', 'Moradia', 'Terreno'].includes(propertyType)) throw new InputError('Tipo de imóvel inválido.');
+  const name = str(lead.nome, 160, true);
+  const county = str(lead.concelho, 60, true);
+  const zone = [str(lead.freguesia, 160), county].filter(Boolean).join(', ');
+  const askingPrice = Number(String(lead.valor || '0').replace(/\D/g, ''));
+  if (!Number.isSafeInteger(askingPrice) || askingPrice < (propertyType === 'Terreno' ? 5000 : 30000)) throw new InputError('Valor líquido inválido.');
+  const dados = fields(lead, [
+    'concelho', 'freguesia', 'credito', 'motivo', 'prazo', 'avenda', 'hora',
+    ...(propertyType === 'Terreno' ? ['terrenoTipo', 'terrenoArea', 'terrenoViab'] : ['tipologia', 'licenca', 'estado', 'ocupacao']),
+  ]);
+  const campanha = fields(contexto, ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']);
   const list = Array.isArray(respostas)
     ? respostas.slice(0, 40).map((r: any) => ({ pergunta: str(r?.pergunta, 200), resposta: str(r?.resposta, 400) })).filter((r: any) => r.pergunta)
     : [];
-  const zone = [str(lead.freguesia, 100), str(lead.concelho, 60, true)].filter(Boolean).join(', ');
-  const saved: any = await saveOwner(db, {
-    name: str(lead.nome, 120, true), phone, email: str(lead.email, 254), zone, propertyType,
-    askingPrice: Number(String(lead.valor || '0').replace(/\D/g, '')) || 0,
-    answers, notes: 'Candidatura recebida pelo funil de angariação. Respostas completas na ficha.',
-    // Ao submeter o funil, a pessoa pede à Qamar que a contacte sobre a venda.
-    marketingConsent: true, attribution: { utm_source: 'funil-angariacao' },
-  }, 'Funil de angariação', false);
-  await db.ownerLead.update({ where: { id: saved.id }, data: { funnel: { origem: 'Funil de angariação', recebidoEm: new Date().toISOString(), respostas: list } } });
-  return { accepted: true, ref: saved.id };
+  return ownerTransaction(db, async tx => {
+    // O telefone também pode pertencer a quem candidata um segundo imóvel.
+    const recent = await tx.ownerLead.findMany({
+      where: { phone, name, propertyType, zone, askingPrice, createdAt: { gte: new Date(Date.now() - day) } },
+      select: { id: true, funnel: true, stage: true },
+    });
+    const repeated = recent.find((o: any) => o.stage !== 'Base de informação' && o.funnel?.origem === actor &&
+      o.funnel.dados && Object.keys(dados).length === Object.keys(o.funnel.dados).length &&
+      Object.entries(dados).every(([key, value]) => o.funnel.dados[key] === value));
+    if (repeated) return { accepted: true, ref: repeated.id, repeated: true };
+    if (await tx.ownerLead.count({ where: { createdAt: { gte: new Date(Date.now() - 3600000) } } }) >= 100) throw new InputError('Tente novamente mais tarde.', 429);
+
+    const { questionSnapshot, questionVersionId } = await resolveQuestions(tx, 'Angariação');
+    // O formulário atual não pergunta se a pessoa pode representar o proprietário.
+    const known: Record<string, boolean | null> = {
+      contact: true, area: true, mediation: true,
+      authority: lead.dono === 'Não' ? false : typeof lead.dono === 'string' && lead.dono.startsWith('Sim') ? true : null,
+    };
+    const answers: Record<string, boolean | null> = {};
+    for (const q of questionSnapshot.questions) {
+      if (Object.prototype.hasOwnProperty.call(known, q.key)) answers[q.key] = known[q.key];
+    }
+    const saved = await saveOwnerInTransaction(tx, {
+      name, phone, email: str(lead.email, 254), zone, propertyType, askingPrice, answers, questionVersionId,
+      notes: 'Candidatura recebida em clientes.qamar.pt/angariar.',
+      marketingConsent: false,
+    }, actor, false, {
+      origem: actor, pagina: '/angariar', recebidoEm: new Date().toISOString(),
+      contactoSolicitado: true, dados, campanha, respostas: list,
+      ...(contexto?.videoDesbloqueado === true ? { videoDesbloqueado: true } : {}),
+    });
+    return { accepted: true, ref: saved.id };
+  });
+}
+
+async function fromFunnel(tx: any, ref: string) {
+  const owner = await tx.ownerLead.findUnique({ where: { id: ref } });
+  if (!owner || owner.funnel?.origem !== actor || owner.stage === 'Base de informação') throw new InputError('Candidatura não encontrada.', 404);
+  return owner;
+}
+
+const active = (tx: any, ownerId: string) => tx.ownerBooking.findFirst({
+  where: { ownerId, status: { in: ['Marcada', 'Confirmada'] } },
+});
+
+export async function funnelChamada(db: any, body: any) {
+  const ref = str(body?.ref, 120, true);
+  return ownerTransaction(db, async tx => {
+    const owner = await fromFunnel(tx, ref);
+    if (await active(tx, ref)) throw new InputError('Já existe uma avaliação marcada.', 409);
+    if (owner.funnel.chamadaEm) return { accepted: true, repeated: true };
+    await tx.ownerLead.update({ where: { id: ref }, data: {
+      funnel: { ...owner.funnel, chamadaEm: new Date().toISOString() },
+    } });
+    await tx.mediationAudit.create({ data: { entityId: ref, actor, action: 'O proprietário pediu uma chamada.' } });
+    return { accepted: true };
+  });
 }
 
 export async function funnelMarcacao(db: any, body: any, now = Date.now()) {
   const ref = str(body?.ref, 120, true), data = str(body?.data, 10, true), hora = str(body?.hora, 5, true);
-  if (!isoDia.test(data) || !isoHora.test(hora) || !horario(data).includes(hora)) throw new InputError('Hora fora do horário da equipa.');
-  if ((Date.parse(data) - now) / 864e5 < -1) throw new InputError('Essa data já passou.');
-  const owner = await db.ownerLead.findUnique({ where: { id: ref } });
-  if (!owner) throw new InputError('Candidatura não encontrada.', 404);
-  const booking = await db.$transaction(async (tx: any) => {
+  if (!validDate(data) || !isoHora.test(hora) || !horario(data).includes(hora)) throw new InputError('Hora fora do horário da equipa.');
+  const ahead = (Date.parse(data) - Date.parse(lisbonDate(now))) / day;
+  if (ahead < 1 || ahead > DIAS_A_MOSTRAR) throw new InputError('Escolha uma data nas próximas quatro semanas.');
+  return ownerTransaction(db, async tx => {
+    const owner = await fromFunnel(tx, ref);
+    const previous = await active(tx, ref);
+    if (previous) {
+      if (previous.date === data && previous.time === hora) return { accepted: true, id: previous.id, repeated: true };
+      throw new InputError('Já existe uma avaliação marcada.', 409);
+    }
     const taken = await tx.ownerBooking.findFirst({ where: { date: data, time: hora, status: { not: 'Cancelada' } }, select: { id: true } });
     if (taken) throw new InputError('Essa hora acabou de ser ocupada.', 409);
-    const created = await tx.ownerBooking.create({ data: { ownerId: owner.id, name: owner.name, phone: owner.phone, zone: owner.zone, date: data, time: hora, source: 'Funil', assignedTo: owner.assignedTo } });
-    await tx.mediationAudit.create({ data: { entityId: owner.id, actor: 'Funil de angariação', action: `Avaliação marcada: ${data} às ${hora}` } });
-    return created;
-  }, { isolationLevel: 'Serializable' });
-  return { accepted: true, id: booking.id };
+    const booking = await tx.ownerBooking.create({ data: { ownerId: owner.id, name: owner.name, phone: owner.phone, zone: owner.zone, date: data, time: hora, status: 'Marcada', source: 'Funil', assignedTo: owner.assignedTo } });
+    await tx.mediationAudit.create({ data: { entityId: owner.id, actor, action: `Avaliação marcada: ${data} às ${hora}` } });
+    return { accepted: true, id: booking.id };
+  });
 }
