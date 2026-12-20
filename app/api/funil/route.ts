@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { prisma } from '@/lib/prisma';
 import { InputError } from '@/mediation/validation';
-import { funnelAvailability, funnelCandidatura, funnelMarcacao } from '@/mediation/funnel';
+import { funnelAvailability, funnelCandidatura, funnelMarcacao, funnelChamada } from '@/mediation/funnel';
 
 // Ligação servidor-a-servidor com o funil de angariação (Next.js).
 // O funil envia o segredo FUNIL_SECRET no cabeçalho Authorization: Bearer …
@@ -49,7 +49,8 @@ export async function POST(req: Request) {
     const text = await req.text();
     if (text.length > 20000) throw new InputError('Pedido demasiado grande.', 413);
     const body = JSON.parse(text);
-    if (body?.action === 'candidatura') return reply(await funnelCandidatura(prisma, body.lead, body.respostas));
+    if (body?.action === 'candidatura') return reply(await funnelCandidatura(prisma, body.lead, body.respostas, body.contexto));
+    if (body?.action === 'chamada') return reply(await funnelChamada(prisma, body));
     if (body?.action === 'marcacao') return reply(await funnelMarcacao(prisma, body));
     throw new InputError('Ação inválida.');
   } catch (e) { return failure(e); }

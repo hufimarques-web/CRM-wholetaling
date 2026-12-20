@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Phone, Plus, X } from 'lucide-react';
 import { BOOKING_STATES, horario } from './agenda';
 import type { Booking, MediationData } from './types';
+import { funnelSummary } from './followup';
 import './agenda.css';
 
 // Agenda de avaliações: o mesmo calendário do funil de angariação, no estilo do CRM.
@@ -127,18 +128,20 @@ function BookingCard({ b, o, open, toggle, save, busy }: { b: Booking; o?: any; 
   const respostas: { pergunta: string; resposta: string }[] = o?.funnel?.respostas || [];
   return <div className="ag-book">
     <button className="ag-bookhead" onClick={toggle} aria-expanded={open}>
-      <span><strong>{b.name}</strong><small>{b.zone}{o ? ` · ${o.propertyType}` : ''}</small></span>
+      <span><strong>{b.name}</strong><small>{b.zone}{o ? ` · ${funnelSummary(o)}` : ''}</small></span>
       <span className={`med-badge ${tone(b.status)}`}>{b.status}</span>
       {b.source === 'Funil' && <span className="med-badge blue">Funil</span>}
     </button>
     {open && <div className="ag-detail">
       <div className="ag-actions">
         <a className="secondary" href={`tel:${b.phone}`}><Phone size={15}/>{b.phone}</a>
+        <a className="secondary" target="_blank" rel="noreferrer" href={`https://wa.me/${b.phone.replace(/\D/g, '')}`}>WhatsApp</a>
         <select aria-label="Estado da avaliação" disabled={busy} value={b.status} onChange={e => save('saveBooking', { id: b.id, status: e.target.value, notes }, 'Estado atualizado.').catch(() => {})}>
           {BOOKING_STATES.map(s => <option key={s}>{s}</option>)}
         </select>
         <small className="ag-muted">Responsável: {userLabel(b.assignedTo)}</small>
       </div>
+      {o?.funnel?.origem && <p>{o.askingPrice.toLocaleString('pt-PT')} € líquidos · {o.funnel.dados?.prazo}{o.funnel.dados?.hora && ' · Ligar de preferência: ' + o.funnel.dados.hora}</p>}
       {respostas.length > 0 && <dl className="ag-answers">{respostas.map((r, i) => <div key={i}><dt>{r.pergunta}</dt><dd>{r.resposta}</dd></div>)}</dl>}
       <label className="ag-notes"><span>Notas da avaliação</span><textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)}/></label>
       <button className="secondary" disabled={busy || notes === (b.notes || '')} onClick={() => save('saveBooking', { id: b.id, status: b.status, notes }, 'Notas guardadas.').catch(() => {})}>Guardar notas</button>

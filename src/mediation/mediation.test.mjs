@@ -6,7 +6,8 @@ import { saveBuyer } from './service.ts';
 import { saveOwner } from './owners.ts';
 import { campaignInput, campaignStatus, queueBuyerEvents } from './campaigns.ts';
 import { metaPayload, dispatchMeta } from './meta.ts';
-import { funnelAvailability, funnelCandidatura, funnelMarcacao } from './funnel.ts';
+import { followUp, sameFilter } from './followup.ts';
+import { funnelAvailability, funnelCandidatura, funnelMarcacao, funnelChamada } from './funnel.ts';
 import { disponibilidade, horario } from './agenda.ts';
 
 const now = new Date();
@@ -153,13 +154,13 @@ test('funil: candidatura cria angariação com respostas completas e não duplic
   const o=db.tables.ownerLead[0];
   assert.equal(o.id,r.ref);assert.equal(o.phone,'+351912000111');assert.equal(o.zone,'Gafanha da Nazaré, Ílhavo');assert.equal(o.askingPrice,235000);
   assert.deepEqual(o.answers,{contact:true,authority:true,area:true,mediation:true});
-  assert.equal(o.marketingConsent,true);assert.ok(o.consentAt);
+  assert.equal(o.marketingConsent,false);assert.equal(o.consentAt,null);assert.equal(o.funnel.contactoSolicitado,true);
   assert.equal(o.funnel.origem,'Funil de angariação');assert.deepEqual(o.funnel.respostas,respostas);
   const again=await funnelCandidatura(db,{...funnelLead(),tel:'+351912000111'},respostas);
   assert.equal(again.ref,r.ref);assert.equal(again.repeated,true);assert.equal(db.tables.ownerLead.length,1);
   await assert.rejects(funnelCandidatura(db,{...funnelLead(),tel:'912000222',tipo:'Castelo'},respostas),/Tipo de imóvel/);
   await assert.rejects(funnelCandidatura(db,{...funnelLead(),tel:'12'},respostas),/Telemóvel/);
-  const db2=memory();const terr=await funnelCandidatura(db2,{tipo:'Terreno',terrenoTipo:'Urbano (para construção)',concelho:'Aveiro',freguesia:'Esgueira',dono:'Sim, só eu',nome:'Rui de Teste',tel:'913000222',valor:'90000'},[{pergunta:'Que tipo de terreno é?',resposta:'Urbano'}]);assert.equal(terr.accepted,true);const to=db2.tables.ownerLead[0];assert.equal(to.propertyType,'Terreno');assert.equal(to.marketingConsent,true);assert.deepEqual(to.answers,{contact:true,authority:true,area:true,mediation:true});
+  const db2=memory();const terr=await funnelCandidatura(db2,{tipo:'Terreno',terrenoTipo:'Urbano (para construção)',concelho:'Aveiro',freguesia:'Esgueira',dono:'Sim, só eu',nome:'Rui de Teste',tel:'913000222',valor:'90000'},[{pergunta:'Que tipo de terreno é?',resposta:'Urbano'}]);assert.equal(terr.accepted,true);const to=db2.tables.ownerLead[0];assert.equal(to.propertyType,'Terreno');assert.equal(to.marketingConsent,false);assert.deepEqual(to.answers,{contact:true,authority:true,area:true,mediation:true});
 });
 test('funil: marcação só no horário da equipa e uma avaliação por hora',async()=>{
   const db=memory();const {ref}=await funnelCandidatura(db,funnelLead(),respostas);
@@ -171,7 +172,12 @@ test('funil: marcação só no horário da equipa e uma avaliação por hora',as
   const ok=await funnelMarcacao(db,{ref,data:'2026-12-14',hora:'14:30'},now);assert.equal(ok.accepted,true);
   const b=db.tables.ownerBooking[0];assert.equal(b.ownerId,ref);assert.equal(b.name,'Ana de Teste');assert.equal(b.source,'Funil');
   assert.match(db.tables.mediationAudit.at(-1).action,/2026-12-14 às 14:30/);
-  await assert.rejects(funnelMarcacao(db,{ref,data:'2026-12-14',hora:'14:30'},now),e=>e.status===409);
+  assert.equal((await funnelMarcacao(db,{ref,data:'2026-12-14',hora:'14:30'},now)).repeated,true);
+  assert.equal(db.tables.ownerBooking.length,1);
+  const other=await funnelCandidatura(db,{...funnelLead(),tel:'913456008'},respostas);
+  await assert.rejects(funnelMarcacao(db,{ref:other.ref,data:'2026-12-14',hora:'14:30'},now),e=>e.status===409);
+  await assert.rejects(funnelMarcacao(db,{ref,data:'2026-12-14',hora:'16:00'},now),e=>e.status===409);
+  await assert.rejects(funnelChamada(db,{ref}),e=>e.status===409);
   b.status='Cancelada';
   assert.equal((await funnelMarcacao(db,{ref,data:'2026-12-14',hora:'14:30'},now)).accepted,true);
 });
@@ -184,4 +190,63 @@ test('funil: disponibilidade mostra as horas ocupadas pela agenda do CRM',async(
   assert.equal(dias.find(d=>d.data==='2026-12-25').fechado,true);
   await assert.rejects(funnelAvailability(db,'2027-06-01',Date.parse('2026-12-12T10:00:00Z')),/Data/);
   assert.equal(disponibilidade('2026-12-31',[],3).map(d=>d.data).join(),'2026-12-31,2027-01-01,2027-01-02');
+});
+
+test('Qamar: os três ramos ficam em acompanhamento e a autorização do proprietário fica por confirmar', async () => {
+  const db = memory();
+  const common = { nome:'Proprietário de Teste', tel:'912000333', concelho:'Aveiro', freguesia:'Glória',
+    credito:'Não sei', motivo:'Era um investimento', prazo:'Até 3 meses', avenda:'Não', hora:'Fim do dia' };
+  const ctx = { utm_source:'meta', utm_campaign:'Aveiro', videoDesbloqueado:true, segredo:'ignorar' };
+  for (const tipo of ['Apartamento','Moradia','Terreno']) {
+    const lead = { ...common, tipo, valor:tipo === 'Terreno' ? '5000' : '570000', tipologia:'T3',
+      licenca:'Não sei', terrenoTipo:'Misto', terrenoArea:'Até 500 m²', terrenoViab:'Ainda não sei' };
+    const {ref} = await funnelCandidatura(db,lead,respostas,ctx);
+    assert.equal((await funnelCandidatura(db,lead,respostas,ctx)).ref,ref);
+    const o = db.tables.ownerLead.find(row=>row.id === ref);
+    assert.equal(o.stage,'Novo'); assert.equal(o.screening,'Pendente');
+    assert.equal(o.answers.authority,null); assert.equal(o.marketingConsent,false);
+    assert.equal(o.funnel.dados.hora,common.hora);
+    assert.equal(o.funnel.dados.terrenoTipo,tipo === 'Terreno' ? 'Misto' : undefined);
+    assert.equal(o.funnel.dados.licenca,tipo === 'Terreno' ? undefined : 'Não sei');
+    assert.deepEqual(o.funnel.campanha,{utm_source:'meta',utm_campaign:'Aveiro'});
+    assert.equal(o.funnel.videoDesbloqueado,true);
+    assert.ok(sameFilter('Sem marcação',o,[]));
+  }
+  assert.equal(db.tables.ownerLead.length,3);
+  assert.equal(db.tables.metaConversion.length,0);
+  assert.equal(db.tables.questionResponse.length,3);
+});
+
+test('chamada pedida, registada uma única vez, sai da fila com o contacto ou a marcação', async () => {
+  const db=memory();
+  const {ref}=await funnelCandidatura(db,funnelLead(),respostas);
+  await funnelChamada(db,{ref});
+  assert.equal((await funnelChamada(db,{ref})).repeated,true);
+  const o=db.tables.ownerLead[0];
+  assert.equal(followUp(o,[]).callback,true);
+  assert.equal(db.tables.ownerBooking.length,0);
+  assert.equal(db.tables.mediationAudit.filter(a=>a.action.includes('pediu uma chamada')).length,1);
+  await saveOwner(db,{id:ref,updatedAt:o.updatedAt.toISOString(),completeCallback:true},'Hugo');
+  assert.equal(followUp(o,[]).callback,false);
+  assert.equal(o.funnel.contactadoPor,'Hugo');
+  assert.equal(o.callValidatedAt,null);
+  assert.deepEqual(o.funnel.respostas,respostas);
+  const normal=await saveOwner(db,owner(),'Hugo');
+  await assert.rejects(funnelChamada(db,{ref:normal.id}),e=>e.status===404);
+  assert.equal(sameFilter('Funil Qamar',normal,[]),false);
+  await funnelMarcacao(db,{ref,data:'2026-12-14',hora:'09:30'},Date.parse('2026-12-10T09:00:00Z'));
+  assert.ok(sameFilter('Com avaliação',o,db.tables.ownerBooking));
+  await saveOwner(db,{id:ref,updatedAt:o.updatedAt.toISOString(),assignedTo:'Queirós'},'Hugo');
+  assert.equal(db.tables.ownerBooking[0].assignedTo,'Queirós');
+  db.tables.ownerBooking[0].status='Realizada';
+  assert.ok(sameFilter('Realizada',o,db.tables.ownerBooking));
+});
+
+test('agenda de Lisboa rejeita dias inexistentes, o próprio dia e datas fora da janela',async()=>{
+  const db=memory(), {ref}=await funnelCandidatura(db,funnelLead(),respostas);
+  const now=Date.parse('2027-06-06T23:30:00Z');
+  for(const data of ['2027-06-07','2027-07-06','2027-06-31']) {
+    await assert.rejects(funnelMarcacao(db,{ref,data,hora:'09:30'},now));
+  }
+  assert.equal(db.tables.ownerBooking.length,0);
 });
