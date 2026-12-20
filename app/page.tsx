@@ -6,12 +6,11 @@ import dynamic from 'next/dynamic';
 const App = dynamic(() => import('../src/mediation/Workspace'), {
   ssr: false,
   loading: () => (
-    <div className="min-h-screen bg-[#0F1012] flex flex-col items-center justify-center space-y-3">
-      <div className="w-12 h-12 rounded-xl bg-black border border-stone-800 flex items-center justify-center shadow-lg animate-pulse">
-        <img src="/logo.png" alt="Logo" className="w-8 h-8 object-contain" />
-      </div>
-      <span className="text-xs font-semibold text-stone-400 tracking-wider font-display">AH Mediação · CRM</span>
-    </div>
+    <main role="status" style={{ minHeight: '100svh', display: 'grid', placeContent: 'center', textAlign: 'center', background: '#241a12', color: '#f4ecdf' }}>
+      <span style={{ font: '32px Georgia, serif', letterSpacing: '.12em' }}>QAMAR</span>
+      <span style={{ fontSize: 10, letterSpacing: '.32em', color: '#c6a67d', margin: '6px 0 24px' }}>PROPERTIES</span>
+      <span style={{ fontSize: 14 }}>A abrir o CRM…</span>
+    </main>
   )
 });
 
