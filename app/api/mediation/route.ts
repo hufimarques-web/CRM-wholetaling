@@ -7,7 +7,7 @@ import { saveBuyer } from '@/mediation/service';
 import { InputError, partnerInput, propertyInput, str } from '@/mediation/validation';
 import { matchBuyer, rewardEligible } from '@/mediation/domain.mjs';
 import { campaignInput, campaignStatus } from '@/mediation/campaigns';
-import { deleteOwner, saveOwner } from '@/mediation/owners';
+import { deleteOwner, saveOwner, restoreOwner, importOwners } from '@/mediation/owners';
 import { resolveQuestions, saveQuestionSet } from '@/mediation/questions';
 import { BOOKING_STATES, horario, isoDia, isoHora } from '@/mediation/agenda';
 
@@ -31,15 +31,18 @@ export async function GET(req: NextRequest) {
     const launches = await prisma.propertyLaunch.findMany({ orderBy: { scheduledAt: 'asc' } });
     const events = await prisma.metaConversion.findMany({ orderBy: { createdAt: 'desc' }, take: 500 });
     const campaigns = await prisma.adCampaign.findMany({ orderBy: { createdAt: 'desc' } });
-    const owners = await prisma.ownerLead.findMany({ orderBy: { updatedAt: 'desc' } });
+    const allOwners = await prisma.ownerLead.findMany({ orderBy: { updatedAt: 'desc' } });
+    const owners = allOwners.filter(o=>o.stage !== 'Lixo');
+    const ownerTrash = allOwners.filter(o=>o.stage === 'Lixo');
+    const trashedIds = new Set(ownerTrash.map(o=>o.id));
     const acquisitions = await prisma.buyerAcquisition.findMany({ orderBy: { createdAt: 'desc' } });
     const since = new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10);
-    const bookings = await prisma.ownerBooking.findMany({ where: { date: { gte: since } }, orderBy: [{ date: 'asc' }, { time: 'asc' }] }).catch(() => []);
+    const bookings = await prisma.ownerBooking.findMany({ where: { OR: [{ date: { gte: since } }, { status: { in: ['Marcada', 'Confirmada', 'Reagendar'] } }] }, orderBy: [{ date: 'asc' }, { time: 'asc' }] }).catch(() => []);
     const questionSets = await prisma.questionSet.findMany({ include: { versions: { orderBy: { version: 'desc' } } }, orderBy: { name: 'asc' } });
     const legacyBuyers = await prisma.mediationBuyer.findMany({ select: { id: true, nome: true, telefone: true, email: true, fase: true, leadId: true }, orderBy: { createdAt: 'desc' } });
     const legacyOwners = await prisma.lead.findMany({ where: { isDemo: false, id: { notIn: properties.map(p => p.legacyLeadId).filter(Boolean) as string[] } },
       select: { id: true, nomeProprietario: true, telefone: true, tipoImovel: true, moradaZona: true, freguesia: true, mediacaoPrecoVenda: true, valorMinimoAbsoluto: true }, orderBy: { createdAt: 'desc' } });
-    return reply({ buyers, properties, partners, referrals, launches, events, legacyOwners, legacyBuyers, owners, acquisitions, questionSets, bookings,
+    return reply({ buyers, properties, partners, referrals, launches, events, legacyOwners, legacyBuyers, owners, ownerTrash, acquisitions, questionSets, bookings: bookings.filter(b=>!trashedIds.has(b.ownerId)),
       campaigns: campaigns.map(c => ({ ...c, integration: campaignStatus(c) })), meta: metaStatus(campaigns) });
   } catch (error) { return failure(error); }
 }
@@ -65,6 +68,9 @@ export async function POST(req: NextRequest) {
       const campaign = id ? await prisma.adCampaign.update({ where: { id }, data: { ...values, questionVersionId: questions.questionVersionId } }) : await prisma.adCampaign.create({ data: { ...values, questionVersionId: questions.questionVersionId } });
       return reply({ campaign });
     }
+    if (action === 'importOwners') return reply(await importOwners(prisma, data, actor));
+    if (action === 'trashOwner') return reply(await deleteOwner(prisma, data, actor, true));
+    if (action === 'restoreOwner') return reply(await restoreOwner(prisma, data, actor));
     if (action === 'deleteOwner') return reply(await deleteOwner(prisma, data, actor));
     if (action === 'saveOwner') { const owner = await saveOwner(prisma, data, actor); await dispatchMeta(prisma, 3).catch(() => {}); return reply({ owner }); }
     if (action === 'convertOwner') {
@@ -145,7 +151,7 @@ export async function POST(req: NextRequest) {
       const notes = str(data.notes, 4000);
       if (id) {
         const booking = await prisma.ownerBooking.update({
-          where: { id, NOT: { ownerId: null, name: 'Lead eliminada', phone: '' } },
+          where: { id, NOT: [{ ownerId: null, name: 'Lead eliminada', phone: '' }, { owner: { is: { stage:'Lixo' } } }] },
           data: { status, notes },
         }).catch(e => {
           if (e.code === 'P2025') throw new InputError('Esta avaliação já não pode ser alterada. Atualize a agenda.', 409);
@@ -156,9 +162,9 @@ export async function POST(req: NextRequest) {
       }
       const date = str(data.date, 10, true), time = str(data.time, 5, true);
       if (!isoDia.test(date) || !isoHora.test(time) || !horario(date).includes(time)) throw new InputError('Escolha uma hora do horário da equipa.');
-      const owner = await prisma.ownerLead.findUnique({ where: { id: str(data.ownerId, 120, true) } });
-      if (!owner) throw new InputError('Escolha o proprietário.');
       const booking = await prisma.$transaction(async tx => {
+        const owner = await tx.ownerLead.findUnique({ where: { id: str(data.ownerId, 120, true) } });
+        if (!owner || owner.stage === 'Lixo') throw new InputError('Escolha um proprietário ativo.');
         if (await tx.ownerBooking.findFirst({ where: { date, time, status: { not: 'Cancelada' } }, select: { id: true } })) throw new InputError('Já existe uma avaliação a essa hora.', 409);
         const created = await tx.ownerBooking.create({ data: { ownerId: owner.id, name: owner.name, phone: owner.phone, zone: owner.zone, date, time, status, notes, source: 'Equipa', assignedTo: actor } });
         await tx.mediationAudit.create({ data: { entityId: owner.id, actor, action: `Avaliação marcada: ${date} às ${time}` } });
