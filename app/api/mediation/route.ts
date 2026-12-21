@@ -7,7 +7,7 @@ import { saveBuyer } from '@/mediation/service';
 import { InputError, partnerInput, propertyInput, str } from '@/mediation/validation';
 import { matchBuyer, rewardEligible } from '@/mediation/domain.mjs';
 import { campaignInput, campaignStatus } from '@/mediation/campaigns';
-import { saveOwner } from '@/mediation/owners';
+import { deleteOwner, saveOwner } from '@/mediation/owners';
 import { resolveQuestions, saveQuestionSet } from '@/mediation/questions';
 import { BOOKING_STATES, horario, isoDia, isoHora } from '@/mediation/agenda';
 
@@ -65,6 +65,7 @@ export async function POST(req: NextRequest) {
       const campaign = id ? await prisma.adCampaign.update({ where: { id }, data: { ...values, questionVersionId: questions.questionVersionId } }) : await prisma.adCampaign.create({ data: { ...values, questionVersionId: questions.questionVersionId } });
       return reply({ campaign });
     }
+    if (action === 'deleteOwner') return reply(await deleteOwner(prisma, data, actor));
     if (action === 'saveOwner') { const owner = await saveOwner(prisma, data, actor); await dispatchMeta(prisma, 3).catch(() => {}); return reply({ owner }); }
     if (action === 'convertOwner') {
       const result = await prisma.$transaction(async tx => {
@@ -143,7 +144,13 @@ export async function POST(req: NextRequest) {
       if (!BOOKING_STATES.includes(status)) throw new InputError('Estado inválido.');
       const notes = str(data.notes, 4000);
       if (id) {
-        const booking = await prisma.ownerBooking.update({ where: { id }, data: { status, notes } });
+        const booking = await prisma.ownerBooking.update({
+          where: { id, NOT: { ownerId: null, name: 'Lead eliminada', phone: '' } },
+          data: { status, notes },
+        }).catch(e => {
+          if (e.code === 'P2025') throw new InputError('Esta avaliação já não pode ser alterada. Atualize a agenda.', 409);
+          throw e;
+        });
         await prisma.mediationAudit.create({ data: { entityId: booking.ownerId || booking.id, actor, action: `Avaliação ${booking.date} ${booking.time}: ${status}` } });
         return reply({ booking });
       }
