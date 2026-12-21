@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { screenBuyer, canSendMeta, screenOwner, ownerCanSend, matchBuyer, rewardEligible, CONSENT_VERSION, routeMatches, defaultQuestionSnapshot, DEFAULT_QUESTION_IDS } from './domain.mjs';
 import { questionSetInput, saveQuestionSet, resolveQuestions, validateQuestionAnswers, publicQuestions } from './questions.ts';
 import { saveBuyer } from './service.ts';
-import { deleteOwner, saveOwner } from './owners.ts';
+import { deleteOwner, saveOwner, restoreOwner, importOwners } from './owners.ts';
 import { campaignInput, campaignStatus, queueBuyerEvents } from './campaigns.ts';
 import { metaPayload, dispatchMeta } from './meta.ts';
-import { followUp, sameFilter } from './followup.ts';
+import { followUp, sameFilter, laneId, pipelineGroups, ownerCsv, parseOwnerCsv } from './followup.ts';
 import { funnelAvailability, funnelCandidatura, funnelMarcacao, funnelChamada } from './funnel.ts';
 import { disponibilidade, horario } from './agenda.ts';
 
@@ -323,4 +323,88 @@ test('eliminar só a ficha selecionada preserva outros contactos, agenda e totai
   assert.equal(db.tables.ownerBooking[2].phone,other.phone);
   assert.equal(db.tables.mediationAudit.at(-1).action,'Angariação eliminada');
   await assert.rejects(deleteOwner(db,data,'Hugo'),e=>e.status===404);
+});
+
+test('cancelamento explícito com a eliminação liberta apenas as horas confirmadas da lead', async () => {
+  const db = memory();
+  const o = await saveOwner(db, owner(), 'Hugo');
+  const first = {id:'b1',date:'2027-01-05',time:'09:30',status:'Marcada'};
+  const second = {id:'b2',date:'2027-01-06',time:'11:00',status:'Reagendar'};
+  db.tables.ownerBooking = [first,second].map(b=>({...b,ownerId:o.id,phone:o.phone,name:o.name,notes:'Notas'}));
+  db.tables.ownerBooking.push({...first,id:'b3',ownerId:'outro',time:'16:00'});
+  const data = {id:o.id,updatedAt:o.updatedAt.toISOString(),confirmDelete:true};
+  const remove = cancelBookings=>deleteOwner(db,{...data,cancelBookings},'Hugo');
+  for (const list of [[first],[first,first],[first,{...second,time:'15:00'}],[{...first,status:'Confirmada'},second],[first,{...second,id:'b3'}],true]) {
+    await assert.rejects(remove(list),e=>e.status===409);
+  }
+  assert.deepEqual(db.tables.ownerBooking.map(b=>b.status),['Marcada','Reagendar','Marcada']);
+  assert.equal(db.tables.ownerLead.length,1);
+  await remove([second,first]);
+  assert.equal(db.tables.ownerLead.length,0);
+  assert.deepEqual(db.tables.ownerBooking.map(b=>b.status),['Cancelada','Cancelada','Marcada']);
+  assert.ok(db.tables.ownerBooking.slice(0,2).every(b=>b.ownerId===null && !b.phone && !b.notes));
+  assert.equal(db.tables.ownerBooking[2].ownerId,'outro');
+  assert.match(db.tables.mediationAudit.at(-1).action,/canceladas: 2/);
+});
+
+test('quadro atribui uma única coluna a cada lead e soma só os preços da seleção',()=>{
+  const owners=['Novo','Novo','Proposta enviada','Contrato assinado','Base de informação','Lixo'].map((stage,i)=>({id:String(i),stage,askingPrice:(i+1)*1000}));
+  const bookings=new Map(['1','2','3'].map(id=>[id,[{ownerId:id,status:'Marcada'}]]));
+  const groups=pipelineGroups(owners,bookings);
+  assert.deepEqual(groups.map(g=>g.rows.length),[1,1,1,1,1]);
+  assert.deepEqual(groups.map(g=>g.amount),[1000,2000,3000,4000,5000]);
+  assert.equal(laneId({stage:'Visita a agendar'},[]),'visit');
+  assert.equal(laneId(owners[0],[{ownerId:'0',status:'Cancelada'}]),'lead');
+  assert.equal(pipelineGroups(owners.slice(0,1),bookings)[1].amount,0);
+});
+
+test('movimento comercial mantém a validação, sem criar visitas fictícias',async()=>{
+  const db=memory();
+  let o=await saveOwner(db,owner(),'Hugo');
+  const move=(stage,validateCall=false)=>saveOwner(db,{id:o.id,updatedAt:o.updatedAt.toISOString(),stage,validateCall},'Hugo');
+  o=await move('Visita a agendar');
+  assert.equal(o.stage,'Visita a agendar');
+  assert.equal(db.tables.ownerBooking.length,0);
+  await assert.rejects(move('Proposta enviada'),/Valide/);
+  o=await move('Proposta enviada',true);
+  assert.equal(o.stage,'Proposta enviada');
+  o=await move('Contrato assinado');
+  assert.equal(o.stage,'Contrato assinado');
+  assert.equal(db.tables.metaConversion.length,0);
+});
+
+test('o lixo é reversível, não reabre avaliações nem impede uma nova candidatura',async()=>{
+  const db=memory();
+  const {ref}=await funnelCandidatura(db,funnelLead(),respostas);
+  const old=db.tables.ownerLead[0]; const initialStage=old.stage;
+  const b={id:'a',date:'2027-01-05',time:'09:30',status:'Confirmada'};
+  db.tables.ownerBooking.push({...b,ownerId:ref});
+  const request={id:ref,updatedAt:old.updatedAt.toISOString(),confirmDelete:true};
+  await assert.rejects(deleteOwner(db,request,'Hugo',true),e=>e.status===409);
+  await deleteOwner(db,{...request,cancelBookings:[b]},'Hugo',true);
+  assert.equal(old.stage,'Lixo');
+  assert.equal(ownerCanSend(old),false);
+  await assert.rejects(funnelChamada(db,{ref}),e=>e.status===404);
+  await assert.rejects(saveOwner(db,{id:ref,updatedAt:old.updatedAt.toISOString()},'Hugo'),/Recupere/);
+  const next=await funnelCandidatura(db,funnelLead(),respostas);
+  assert.notEqual(next.ref,ref);
+  await restoreOwner(db,{id:ref,updatedAt:old.updatedAt.toISOString()},'Hugo');
+  assert.equal(db.tables.ownerBooking[0].status,'Cancelada');
+  assert.equal(old.stage,initialStage);
+  assert.ok(old.funnel.respostas.length);
+  assert.ok(!old.funnel.removed);
+});
+
+test('CSV aceita vírgulas, acentos e aspas, evita fórmulas e preserva as origens existentes',async()=>{
+  const db=memory();
+  const first={...owner(),name:'=1+1',phone:'+351913456789',zone:'Esgueira; Aveiro',assignedTo:'Queirós',askingPrice:225000};
+  const text=ownerCsv([first],[],new Map());
+  assert.ok(!text.includes('"=1+1"'));
+  const [row]=parseOwnerCsv(text);
+  assert.equal(row.phone,first.phone);assert.equal(row.zone,first.zone);assert.equal(row.assignedTo,'Queirós');
+  const result=await importOwners(db,{rows:[row,row,{...row,zone:'Ílhavo'}]},'Hugo');
+  assert.deepEqual(result,{count:2,skipped:1});
+  assert.equal(db.tables.ownerLead[0].marketingConsent,false);
+  assert.equal(db.tables.metaConversion.length,0);
+  assert.throws(()=>parseOwnerCsv('Nome;Email\nA;B'),/obrigatórias/);
 });
