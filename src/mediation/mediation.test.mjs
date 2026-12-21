@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { screenBuyer, canSendMeta, screenOwner, ownerCanSend, matchBuyer, rewardEligible, CONSENT_VERSION, routeMatches, defaultQuestionSnapshot, DEFAULT_QUESTION_IDS } from './domain.mjs';
 import { questionSetInput, saveQuestionSet, resolveQuestions, validateQuestionAnswers, publicQuestions } from './questions.ts';
 import { saveBuyer } from './service.ts';
-import { saveOwner } from './owners.ts';
+import { deleteOwner, saveOwner } from './owners.ts';
 import { campaignInput, campaignStatus, queueBuyerEvents } from './campaigns.ts';
 import { metaPayload, dispatchMeta } from './meta.ts';
 import { followUp, sameFilter } from './followup.ts';
@@ -17,7 +17,7 @@ const campaign = (id, kind='Imóvel') => ({ id, kind, published:true, enabled:tr
 function memory() {
   const tables={buyerProfile:[],ownerLead:[],buyerAcquisition:[],metaConversion:[],adCampaign:[campaign('a'),campaign('b'),campaign('o','Angariação')],brokerageProperty:[{id:'property-a'},{id:'property-b'}],referralPartner:[],referral:[],mediationAudit:[],ownerBooking:[],questionSet:[],questionVersion:[],questionResponse:[]};
   for(const kind of ['Compradores','Angariação']) { const id=DEFAULT_QUESTION_IDS[kind],setId=id.replace('-v1','');tables.questionSet.push({id:setId,kind,name:defaultQuestionSnapshot(kind).name,active:true});tables.questionVersion.push({id,setId,version:1,snapshot:defaultQuestionSnapshot(kind)}); }
-  const eq=(row,where={})=>Object.entries(where).every(([k,v])=> k==='OR'?v.some(w=>eq(row,w)): k==='buyerId_campaignId'?eq(row,v): v && typeof v==='object' && !(v instanceof Date)? Object.entries(v).every(([op,x])=>op==='in'?x.includes(row[k]):op==='lte'?row[k]<=x:op==='lt'?row[k]<x:op==='gte'?row[k]>=x:op==='not'?row[k]!==x:false) : row[k] instanceof Date && v instanceof Date ? +row[k]===+v : row[k]===v);
+  const eq=(row,where={})=>Object.entries(where).every(([k,v])=> k==='OR'?v.some(w=>eq(row,w)): k==='buyerId_campaignId'?eq(row,v): v && typeof v==='object' && !(v instanceof Date)? Object.entries(v).every(([op,x])=>op==='in'?x.includes(row[k]):op==='lte'?row[k]<=x:op==='lt'?row[k]<x:op==='gt'?row[k]>x:op==='gte'?row[k]>=x:op==='not'?row[k]!==x:false) : row[k] instanceof Date && v instanceof Date ? +row[k]===+v : row[k]===v);
   const db={tables,$transaction:async fn=>fn(db)};
   const included=(r,opts={})=>!r?null:structuredClone({...r,...(opts.include?.set?{set:tables.questionSet.find(s=>s.id===r.setId)}:{}),...(opts.include?.versions?{versions:tables.questionVersion.filter(v=>v.setId===r.id).sort((a,b)=>b.version-a.version).slice(0,opts.include.versions.take||Infinity)}:{})});
   for(const name of Object.keys(tables)) db[name]={
@@ -28,6 +28,8 @@ function memory() {
     create:async({data})=>{const r={id:`${name}-${tables[name].length}`,createdAt:new Date(),updatedAt:new Date(),status:'pending',attempts:0,nextAttempt:new Date(),lockedUntil:null,...data};tables[name].push(r);return r;},
     update:async({where,data})=>{const r=tables[name].find(r=>eq(r,where));Object.assign(r,data,{updatedAt:new Date()});return structuredClone(r);},
     updateMany:async({where,data})=>{const rows=tables[name].filter(r=>eq(r,where));for(const r of rows) for(const [k,v]of Object.entries(data))r[k]=v?.increment?r[k]+v.increment:v;return{count:rows.length};},
+    deleteMany:async({where})=>{const before=tables[name].length;tables[name]=tables[name].filter(r=>!eq(r,where));return {count:before-tables[name].length};},
+    delete:async({where})=>{const row=tables[name].find(r=>eq(r,where));if(!row)throw Error('Missing row');await db[name].deleteMany({where});return row;},
     upsert:async({where,create,update})=>{const r=tables[name].find(r=>eq(r,where));return r?db[name].update({where,data:update}):db[name].create({data:create});}
   };
   return db;
@@ -270,4 +272,55 @@ test('Angariação distingue o funil Qamar, outras páginas, campanhas e entrada
   assert.ok(ownerPriority(incoming[0],bookings)<ownerPriority(incoming[1],bookings));
   assert.ok(sameFilter('Sem marcação',incoming[3],bookings));
   assert.ok(!sameFilter('Sem marcação',{stage:'Base de informação'},[]));
+});
+
+test('eliminar uma lead exige confirmação e uma versão atual da ficha', async () => {
+  const db = memory();
+  const o = await saveOwner(db, owner(), 'Hugo');
+  const data = { id:o.id, updatedAt:o.updatedAt.toISOString() };
+  await assert.rejects(deleteOwner(db, data, 'Hugo'), /Confirme/);
+  await assert.rejects(deleteOwner(db, {...data, confirmDelete:true, updatedAt:'anterior'}, 'Hugo'), e=>e.status===409);
+  await assert.rejects(deleteOwner(db, {...data, confirmDelete:true, id:'outra'}, 'Hugo'), e=>e.status===404);
+  assert.equal(db.tables.ownerLead.length,1);
+});
+
+test('avaliações pendentes, imóveis, contratos e envios ativos protegem a lead', async () => {
+  const db = memory();
+  const o = await saveOwner(db, owner(), 'Hugo');
+  const remove = () => deleteOwner(db, {id:o.id, updatedAt:o.updatedAt.toISOString(), confirmDelete:true}, 'Hugo');
+  for(const status of ['Marcada','Confirmada','Reagendar']){
+    db.tables.ownerBooking = [{ownerId:o.id,status}];
+    await assert.rejects(remove(), /avaliação pendente/);
+  }
+  db.tables.ownerBooking = [];
+  o.propertyId='p';
+  await assert.rejects(remove(), /protegida/);
+  o.propertyId=null;
+  o.stage='Contrato assinado';
+  await assert.rejects(remove(), /protegida/);
+  o.stage='Novo';
+  db.tables.metaConversion.push({ownerId:o.id,status:'processing',lockedUntil:new Date(Date.now()+60000)});
+  await assert.rejects(remove(), /envio em curso/);
+  assert.equal(db.tables.ownerLead.length,1);
+  assert.ok(db.tables.questionResponse.length);
+});
+
+test('eliminar só a ficha selecionada preserva outros contactos, agenda e totais da campanha', async () => {
+  const db = memory();
+  const o = await saveOwner(db, owner(), 'Hugo');
+  const other = await saveOwner(db, {...owner(), zone:'Ílhavo'}, 'Hugo');
+  db.tables.ownerBooking = ['Realizada','Cancelada'].map(status => ({ownerId:o.id,status,phone:o.phone,name:o.name,zone:o.zone,notes:'Notas',date:'2026-01-05'}));
+  db.tables.ownerBooking.push({ownerId:other.id,status:'Marcada',phone:other.phone});
+  db.tables.metaConversion = ['sent','pending','failed'].map(status=>({ownerId:o.id,status,campaignId:'o'}));
+  db.tables.metaConversion.push({ownerId:other.id,status:'pending'});
+  const data={id:o.id,updatedAt:o.updatedAt.toISOString(),confirmDelete:true};
+  assert.deepEqual(await deleteOwner(db,data,'Hugo'),{deleted:o.id});
+  assert.deepEqual(db.tables.ownerLead.map(x=>x.id),[other.id]);
+  assert.deepEqual(db.tables.questionResponse.map(x=>x.contactId),[other.id]);
+  assert.deepEqual(db.tables.metaConversion.map(x=>[x.ownerId,x.status]),[[null,'sent'],[null,'cancelled'],[null,'cancelled'],[other.id,'pending']]);
+  assert.deepEqual(db.tables.ownerBooking.map(x=>x.status),['Realizada','Cancelada','Marcada']);
+  assert.ok(db.tables.ownerBooking.slice(0,2).every(b=>b.ownerId===null && !b.phone && !b.zone && !b.notes && b.name==='Lead eliminada' && b.date==='2026-01-05'));
+  assert.equal(db.tables.ownerBooking[2].phone,other.phone);
+  assert.equal(db.tables.mediationAudit.at(-1).action,'Angariação eliminada');
+  await assert.rejects(deleteOwner(db,data,'Hugo'),e=>e.status===404);
 });

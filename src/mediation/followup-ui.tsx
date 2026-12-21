@@ -1,6 +1,6 @@
 'use client';
 import React, { useState } from 'react';
-import { Phone, MessageCircle, CalendarDays, Copy, ExternalLink, ArrowRight, PhoneCall, CalendarClock, CalendarCheck, FileCheck, Users } from 'lucide-react';
+import { Phone, MessageCircle, CalendarDays, Copy, ExternalLink, ArrowRight, PhoneCall, CalendarClock, CalendarCheck, FileCheck, Users, MapPin, Clock3, Home, Inbox, Mail } from 'lucide-react';
 import type { Booking } from './types';
 import { followUp, funnelSummary, sameFilter, originLabel, ownerMetrics } from './followup';
 
@@ -68,11 +68,12 @@ export function OwnerCard({ o, campaigns, bookings, edit, agenda, convert, busy 
     <div className="q-owner-body">
       <div>
         <button className="q-owner-name" onClick={edit}>{o.name}</button>
-        <p>{funnelSummary(o)} · {o.zone}</p>
+        <p><Home size={14}/>{funnelSummary(o)}</p>
+        <p><MapPin size={14}/>{o.zone}</p>
         <p>{[o.askingPrice > 0 && eur(o.askingPrice) + (o.funnel?.origem ? ' líquidos' : ''), d?.prazo].filter(Boolean).join(' · ')}</p>
       </div>
       <div className="q-owner-action">
-        <strong>{hint}</strong>
+        <strong>{callback ? <PhoneCall size={15}/> : <Clock3 size={15}/>}{hint}</strong>
         <p>{active && booking ? slot(booking) : d?.hora ? 'Preferência · ' + d.hora : o.stage}</p>
         <p>{o.assignedTo === 'Queirós' ? 'André' : o.assignedTo} · {o.callValidatedAt ? 'Chamada validada' : o.screening}</p>
       </div>
@@ -99,37 +100,61 @@ export function FollowUpCell({ o, bookings }: { o: any; bookings: Booking[] }) {
   </>;
 }
 
-export function ApplicationPanel({ o, bookings, complete }: { o: any; bookings: Booking[]; complete: (done: boolean) => void }) {
-  const f = o.funnel;
-  const { booking, done, callback, state } = followUp(o, bookings);
+export function OwnerSummary({ o, campaigns, bookings }: { o:any; campaigns:any[]; bookings:Booking[] }) {
+  const { booking, state, callback } = followUp(o, bookings);
+  const d = o.funnel?.dados || {};
+  const phone = String(o.phone || '').replace(/\D/g,'');
+  const initials = String(o.name || '').trim().split(/\s+/).slice(0,2).map(p=>p.charAt(0)).join('').toUpperCase();
+  const entry = o.funnel?.recebidoEm || o.createdAt;
+  return <section className="ql-summary" aria-label="Resumo da lead">
+    <div className="ql-id">
+      <span className="ql-initials" aria-hidden="true">{initials || <Home size={20}/>}</span>
+      <div>
+        <small>{originLabel(o, campaigns)}{entry && ' · ' + stamp(entry)}</small>
+        <h3>{o.name || 'Novo proprietário'}</h3>
+        <p>{[funnelSummary(o), o.zone, o.askingPrice > 0 && eur(o.askingPrice) + (o.funnel?.origem ? ' líquidos' : '')].filter(Boolean).join(' · ')}</p>
+      </div>
+      <div className="ql-quick">
+        {phone && <><a href={'tel:+' + phone}><Phone size={15}/>Ligar</a>
+          <a target="_blank" rel="noreferrer" href={'https://wa.me/' + phone}><MessageCircle size={15}/>WhatsApp</a></>}
+        {o.email && <a aria-label="Enviar email" href={'mailto:' + o.email}><Mail size={15}/></a>}
+      </div>
+    </div>
+    <div className="ql-next">
+      <b>{callback ? <PhoneCall size={15}/> : <CalendarDays size={15}/>}{callback ? 'Chamada pedida' : booking ? 'Avaliação · ' + state : state}</b>
+      {booking && <span>{slot(booking)}</span>}
+      {d.hora && <span>Ligar · {d.hora}</span>}
+      {d.prazo && <span>Venda · {d.prazo}</span>}
+    </div>
+  </section>;
+}
+
+export function ApplicationPanel({ o, bookings }: { o: any; bookings: Booking[] }) {
+  const f = o.funnel || {};
+  const { state, booking } = followUp(o, bookings);
   const d = f.dados || {};
-  const campaign = f.campanha || {};
-  const phone = String(o.phone || '').replace(/\D/g, '');
-  return <section className="qa-application" aria-label="Candidatura Qamar">
-    <div className="qa-heading">
-      <strong>QAMAR · Angariação</strong>
-      <span>{f.recebidoEm && stamp(f.recebidoEm)}</span>
+  const campaign = Object.entries(f.campanha || {});
+  const fields = [['Motivo da venda', d.motivo], ['Prazo', d.prazo], ['Melhor hora', d.hora],
+    ['Estado', d.estado], ['Ocupação', d.ocupacao], ['Licença', d.licenca], ['Construção', d.terrenoViab],
+    ['Crédito', d.credito], ['À venda', d.avenda]].filter(([,v])=>v);
+  return <section aria-label="Candidatura original">
+    <h3 className="ql-title"><Inbox size={17}/>Candidatura original</h3>
+    {fields.length > 0 && <dl className="ql-facts">{fields.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
+    {d.licenca === 'Não sei' && <p className="ql-help">Confirmar a licença de habitação com o proprietário.</p>}
+    {booking && ['Marcada','Confirmada'].includes(state) && <p className="ql-help">Confirmar a morada e a hora por WhatsApp. Pedir a caderneta predial e a certidão permanente{o.propertyType === 'Terreno' ? '.' : ', e, se disponíveis, o certificado energético e as plantas.'}</p>}
+    {!!f.respostas?.length && <>
+      <h3 className="ql-title">Respostas do proprietário <span>{f.respostas.length}</span></h3>
+      <dl className="ql-answers">{f.respostas.map((r:any, i:number)=><div key={i}>
+        <dt>{r.pergunta}</dt><dd>{r.resposta || 'Sem resposta'}</dd>
+      </div>)}</dl>
+    </>}
+    <div className="ql-origin">
+      {f.recebidoEm && <p>Recebida em {stamp(f.recebidoEm)} · {f.pagina || f.origem}</p>}
+      {f.chamadaEm && <p>Chamada solicitada em {stamp(f.chamadaEm)}</p>}
+      {f.contactadoEm && <p>Contacto registado em {stamp(f.contactadoEm)} por {f.contactadoPor === 'Queirós' ? 'André' : f.contactadoPor}</p>}
+      {f.contactoSolicitado && <p>Contacto solicitado para a venda. A medição publicitária requer autorização própria.</p>}
+      {f.videoDesbloqueado && <p>Vídeo · atingiu os 30 segundos</p>}
+      {!!campaign.length && <p>Origem · {campaign.map(([k,v])=>k.replace('utm_', '') + ' = ' + v).join(' · ')}</p>}
     </div>
-    <h3>{funnelSummary(o)} · {eur(o.askingPrice)} líquidos</h3>
-    <p>{[o.zone, d.motivo, d.prazo].filter(Boolean).join(' · ')}</p>
-    <div className="qa-next">
-      <strong>{callback ? 'Ligar ao proprietário' : booking ? 'Avaliação · ' + state : state}</strong>
-      {booking && <span><CalendarDays size={15}/> {slot(booking)}</span>}
-      {d.hora && <span>Melhor hora para ligar · {d.hora}</span>}
-    </div>
-    {f.chamadaEm && <p>Chamada solicitada em {stamp(f.chamadaEm)}</p>}
-    {f.contactadoEm && <p>Contacto registado em {stamp(f.contactadoEm)} por {f.contactadoPor === 'Queirós' ? 'André' : f.contactadoPor}</p>}
-    <div className="qa-links">
-      <a className="secondary" href={`tel:+${phone}`}><Phone size={15}/>Ligar</a>
-      <a className="secondary" target="_blank" rel="noreferrer" href={`https://wa.me/${phone}`}><MessageCircle size={15}/>WhatsApp</a>
-    </div>
-    {!done && <label className="check-line"><input type="checkbox" checked={!!o.completeCallback}
-      onChange={e => complete(e.target.checked)}/>Já falei com o proprietário</label>}
-    {d.licenca === 'Não sei' && <p>Confirmar a licença de habitação com o proprietário.</p>}
-    {d.terrenoViab && <p>Construção · {d.terrenoViab}</p>}
-    {booking && ['Marcada','Confirmada'].includes(state) && <p>Confirmar a morada e a hora por WhatsApp. Pedir a caderneta predial e a certidão permanente{o.propertyType === 'Terreno' ? '.' : ', e, se disponíveis, o certificado energético e as plantas.'}</p>}
-    {f.contactoSolicitado && <small>Contacto solicitado para a venda. A medição publicitária requer autorização própria.</small>}
-    {f.videoDesbloqueado && <small>Vídeo · atingiu os 30 segundos</small>}
-    {Object.keys(campaign).length > 0 && <small>Origem · {Object.entries(campaign).map(([k, v]) => k.replace('utm_', '') + ' = ' + v).join(' · ')}</small>}
   </section>;
 }

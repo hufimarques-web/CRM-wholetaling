@@ -65,3 +65,38 @@ export async function saveOwnerInTransaction(tx: any, raw: any, actor: string, i
   await tx.mediationAudit.create({ data: { entityId: saved.id, actor, action: `Angariação: ${stage}${contactDone ? '; contacto realizado' : ''}${raw.validateCall ? '; chamada validada' : ''}` } });
   return isPublic ? { accepted: true } : saved;
 }
+
+// Operação exclusiva da equipa. Nunca executar a partir dos formulários públicos.
+export async function deleteOwner(db: any, raw: any, actor: string) {
+  const id = str(raw?.id, 120, true);
+  if (!actor || raw?.confirmDelete !== true) throw new InputError('Confirme a eliminação da lead.');
+  return ownerTransaction(db, async tx => {
+    const owner = await tx.ownerLead.findUnique({ where: { id } });
+    if (!owner) throw new InputError('Esta lead já não existe. Atualize a lista.', 404);
+    if (owner.updatedAt.toISOString() !== raw.updatedAt) throw new InputError('A ficha foi alterada. Feche e volte a abrir a ficha antes de eliminar.', 409);
+    if (owner.propertyId || owner.stage === 'Contrato assinado') throw new InputError('Uma angariação com contrato assinado ou imóvel associado está protegida.', 409);
+    const open = await tx.ownerBooking.findFirst({
+      where: { ownerId: id, status: { in: ['Marcada', 'Confirmada', 'Reagendar'] } },
+    });
+    if (open) throw new InputError('Há uma avaliação pendente. Atualize o seu estado na agenda antes de eliminar a lead.', 409);
+    const sending = await tx.metaConversion.findFirst({
+      where: { ownerId: id, status: 'processing', lockedUntil: { gt: new Date() } },
+    });
+    if (sending) throw new InputError('Há um envio em curso. Aguarde um momento e tente de novo.', 409);
+
+    // Preservar os totais das campanhas e as datas das avaliações já encerradas.
+    await tx.metaConversion.updateMany({
+      where: { ownerId: id, status: { in: ['pending', 'failed', 'processing'] } },
+      data: { status: 'cancelled', lockedUntil: null, lastError: 'Lead eliminada.' },
+    });
+    await tx.metaConversion.updateMany({ where: { ownerId: id }, data: { ownerId: null } });
+    await tx.ownerBooking.updateMany({
+      where: { ownerId: id, status: { in: ['Realizada', 'Cancelada'] } },
+      data: { ownerId: null, name: 'Lead eliminada', phone: '', zone: '', notes: '' },
+    });
+    await tx.questionResponse.deleteMany({ where: { contactId: id, kind: 'Angariação' } });
+    await tx.ownerLead.delete({ where: { id } });
+    await tx.mediationAudit.create({ data: { entityId: id, actor, action: 'Angariação eliminada' } });
+    return { deleted: id };
+  });
+}
