@@ -57,7 +57,7 @@ export async function funnelCandidatura(db: any, lead: any, respostas: any, cont
       where: { phone, name, propertyType, zone, askingPrice, createdAt: { gte: new Date(Date.now() - day) } },
       select: { id: true, funnel: true, stage: true },
     });
-    const repeated = recent.find((o: any) => o.stage !== 'Base de informação' && o.funnel?.origem === actor &&
+    const repeated = recent.find((o: any) => !['Base de informação','Lixo'].includes(o.stage) && o.funnel?.origem === actor &&
       o.funnel.dados && Object.keys(dados).length === Object.keys(o.funnel.dados).length &&
       Object.entries(dados).every(([key, value]) => o.funnel.dados[key] === value));
     if (repeated) return { accepted: true, ref: repeated.id, repeated: true };
@@ -88,7 +88,7 @@ export async function funnelCandidatura(db: any, lead: any, respostas: any, cont
 
 async function fromFunnel(tx: any, ref: string) {
   const owner = await tx.ownerLead.findUnique({ where: { id: ref } });
-  if (!owner || owner.funnel?.origem !== actor || owner.stage === 'Base de informação') throw new InputError('Candidatura não encontrada.', 404);
+  if (!owner || owner.funnel?.origem !== actor || ['Base de informação','Lixo'].includes(owner.stage)) throw new InputError('Candidatura não encontrada.', 404);
   return owner;
 }
 

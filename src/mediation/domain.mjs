@@ -17,7 +17,7 @@ export const OWNER_QUESTIONS = [
   { key: 'area', label: 'O imóvel fica na região de Aveiro?' },
   { key: 'mediation', label: 'Quer conhecer um serviço de mediação para vender o imóvel?' }
 ];
-export const OWNER_STAGES = ['Novo', 'A contactar', 'Qualificado', 'Reunião marcada', 'Contrato assinado', 'Base de informação'];
+export const OWNER_STAGES = ['Novo', 'A contactar', 'Em contacto', 'Qualificado', 'Visita a agendar', 'Reunião marcada', 'Proposta enviada', 'Contrato assinado', 'Base de informação'];
 export const DEFAULT_QUESTION_IDS = { Compradores: 'questions-buyers-v1', Angariação: 'questions-owners-v1' };
 export function defaultQuestionSnapshot(kind) {
   return { name: kind === 'Angariação' ? 'Angariação · original' : 'Compradores · original', kind, version: 1,
@@ -38,7 +38,7 @@ export function screenOwner(owner) {
   return result !== 'Elegível' ? result : owner.zone && owner.propertyType ? 'Elegível' : 'Pendente';
 }
 export function ownerCanSend(owner) {
-  return screenOwner(owner) === 'Elegível' && !!owner.callValidatedAt && !!owner.qualifiedAt && owner.stage !== 'Base de informação' && owner.marketingConsent === true && !!owner.consentAt && owner.consentVersion === CONSENT_VERSION;
+  return screenOwner(owner) === 'Elegível' && !!owner.callValidatedAt && !!owner.qualifiedAt && !['Base de informação', 'Lixo'].includes(owner.stage) && owner.marketingConsent === true && !!owner.consentAt && owner.consentVersion === CONSENT_VERSION;
 }
 export function routeMatches(event, campaign) {
   return !!campaign?.pixelId && campaign.enabled === true && event.campaignId === campaign.id && event.pixelId === campaign.pixelId;
