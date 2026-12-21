@@ -26,3 +26,70 @@
 }
 
 [data-crm-theme="gotham"] .med-root .empty-kryptonite { filter:drop-shadow(0 0 14px #77e13630); }
+
+/* QAMAR Properties. As preferências Normal e Gotham continuam disponíveis. */
+.med-root .q-signature { display:inline-grid; width:auto; gap:5px; place-items:center; text-align:center; line-height:1; color:inherit; }
+.med-root .q-signature b { font:400 27px/1 Georgia,serif; letter-spacing:.12em; }
+.med-root .q-signature small { margin:0; font:600 9px/1 var(--font-sans),sans-serif; letter-spacing:.34em; color:inherit; opacity:.83; }
+.med-root .med-brand { justify-content:center; padding:18px 12px; }
+.med-root .login-brand .q-signature b { font-size:36px; }
+.med-root .login-brand .q-signature small { font-size:11px; }
+.med-root .login-brand .q-signature { width:100%; color:inherit; }
+.med-root .theme-switch select { width:88px; }
+[data-crm-theme=qamar] { color-scheme:light; }
+[data-crm-theme=qamar] .med-root {
+  --ink:#2a2019; --muted:#75685c; --green:#775532; --soft:#f7f3ed; --line:#e6ded3;
+  color:var(--ink); background:#faf8f5;
+}
+[data-crm-theme=qamar] .med-sidebar { background:#241a12; color:#f4ecdf; border:0; }
+[data-crm-theme=qamar] .med-brand { color:#f4ecdf; height:106px; border-bottom:1px solid #ffffff16; }
+[data-crm-theme=qamar] .med-sidebar :is(.workspace-label,.q-signature small,.sidebar-user small,.sidebar-goal small,.icon-button) { color:#d5c0a7; }
+[data-crm-theme=qamar] .med-sidebar :is(.workspace-label span,.sidebar-user,.sidebar-goal) { border-color:#ffffff21; }
+[data-crm-theme=qamar] .med-sidebar nav button { color:#e7dcd0; border-radius:10px; }
+[data-crm-theme=qamar] .med-sidebar nav button:hover, [data-crm-theme=qamar] .med-sidebar .icon-button:hover { background:#ffffff12; }
+[data-crm-theme=qamar] .med-sidebar nav button.selected { background:#e9d7bd; color:#2b1f15; }
+[data-crm-theme=qamar] .med-sidebar nav b { color:#241a12; background:#c6a67d; }
+[data-crm-theme=qamar] .sidebar-goal progress::-webkit-progress-bar { background:#ffffff20; }
+[data-crm-theme=qamar] .sidebar-goal progress::-webkit-progress-value { background:#c6a67d; }
+[data-crm-theme=qamar] .med-topbar { background:#fffefa; }
+[data-crm-theme=qamar] :is(.breadcrumb,.region-label,.icon-button,.page-heading p,.metric span,.metric small,.work-actions small,.section-tabs button) { color:var(--muted); }
+[data-crm-theme=qamar] .med-root .eyebrow { color:#85613e; letter-spacing:.16em; }
+[data-crm-theme=qamar] .med-root h1 { font-family:var(--font-display),sans-serif; letter-spacing:-.03em; font-weight:550; font-size:clamp(28px,2.4vw,36px); }
+[data-crm-theme=qamar] .med-root :is(.primary,.secondary) { min-height:40px; padding:9px 14px; border-radius:10px; font-size:13px; font-weight:600; }
+[data-crm-theme=qamar] .med-root .primary { color:#fffaf1; background:#34261b; border-color:#34261b; }
+[data-crm-theme=qamar] .med-root .primary:hover { background:#5a402a; }
+[data-crm-theme=qamar] .med-root .secondary { color:#4b3727; background:#fffefa; border-color:#d9cebf; }
+[data-crm-theme=qamar] .med-root .secondary:hover { background:#f3eade; }
+[data-crm-theme=qamar] .med-root :is(.section-tabs button.active,.work-icon,.avatar,.campaign-filters button[aria-pressed=true]) { color:#6f4a27; background:#f0e5d6; border-color:#d4bea3; }
+[data-crm-theme=qamar] .med-root :is(.section-tabs button:hover,.work-actions button:hover,.followup-row:hover,tbody tr:hover,.icon-button:hover) { background:#f4eee6; }
+[data-crm-theme=qamar] .med-root :is(.work-card,.report-card,.property-item,.metric-band,.table-wrap,.med-modal,.ag-side,.ag-cal,.ag-day) { background:#fffefa; border-color:var(--line); border-radius:16px; }
+[data-crm-theme=qamar] .med-root :is(.search-field,input,select,textarea) { border-color:#dfd7cd; color:var(--ink); }
+[data-crm-theme=qamar] .med-root .status-dot { background:#986f44; }
+[data-crm-theme=qamar] .med-root .med-empty { color:var(--muted); }
+[data-crm-theme=qamar] .med-root .med-empty>svg { margin:0 auto 12px; color:#9b7850; }
+[data-crm-theme=qamar] .med-root :focus-visible { outline:3px solid #ba8c58; outline-offset:3px; }
+[data-crm-theme=qamar] .med-root.med-modal { background:#fffefa; border-radius:18px; }
+[data-crm-theme=qamar] .med-login { background:radial-gradient(ellipse at 30% 0%,#513723,transparent 58%),#1c150f; color:#f4ecdf; }
+[data-crm-theme=qamar] .med-login .login-brand>span { color:#e8d7bf; }
+[data-crm-theme=qamar] .med-login form { background:#fffaf4; color:var(--ink); border:0; box-shadow:0 16px 70px #100c0850; border-radius:20px; }
+[data-crm-theme=qamar] .acquisition-pulse {
+  position:relative; isolation:isolate; overflow:hidden; background:linear-gradient(112deg,#241a12 0%,#392819 62%,#61452d);
+  border-radius:20px; padding:30px 32px; border:1px solid #604831; color:#f4ecdf;
+}
+[data-crm-theme=qamar] .acquisition-pulse .hero-kicker { color:#debe96; font-size:10px; font-weight:650; letter-spacing:.15em; }
+[data-crm-theme=qamar] .acquisition-pulse h2 { font:400 clamp(26px,3vw,40px)/1.16 Georgia,serif; margin:9px 0; color:#fff8ee; }
+[data-crm-theme=qamar] .acquisition-pulse p { color:#eddfce; line-height:1.55; }
+[data-crm-theme=qamar] .med-root .acquisition-pulse .secondary { background:#eedec7; color:#241a12; margin-top:18px; border:none; }
+[data-crm-theme=qamar] .acquisition-pulse .hero-object { max-width:32%; }
+[data-crm-theme=qamar] .acquisition-pulse .hero-object img { width:100%; height:auto; object-fit:contain; max-height:190px; }
+@media(min-width:761px) and (max-width:1050px) {
+  .med-root .med-main { padding:24px 20px; }
+  .med-root .metric-band:not(.three) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .med-root .page-heading { gap:14px; margin-bottom:22px; }
+  .med-root .page-heading p { font-size:13px; }
+}
+@media(max-width:760px) {
+  [data-crm-theme=qamar] .acquisition-pulse { padding:24px; }
+  [data-crm-theme=qamar] .acquisition-pulse .hero-object { display:none; }
+  .med-root .theme-switch select { width:78px; }
+}

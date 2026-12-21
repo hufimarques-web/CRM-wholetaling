@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { notFound } from 'next/navigation';
 import { resolveQuestions, publicQuestions } from '@/mediation/questions';
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Imóveis na região de Aveiro | AH Mediação' };
+export const metadata = { title: 'Imóveis na região de Aveiro | QAMAR Properties' };
 export default async function Page({ params }: { params: { slug: string } }) {
   const campaign = await prisma.adCampaign.findUnique({ where: { slug: params.slug } });
   if (!campaign?.published) notFound();

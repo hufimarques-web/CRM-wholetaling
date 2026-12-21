@@ -16,13 +16,14 @@ const outfit = Outfit({
   weight: ['300', '400', '500', '600', '700', '800', '900'],
 });
 
+const monogram = "data:image/svg+xml," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#241A12"/><text x="32" y="46" font-family="Georgia,serif" font-size="46" text-anchor="middle" fill="#F4ECDF">Q</text></svg>'
+);
+
 export const metadata: Metadata = {
-  title: 'AH Mediação | CRM Comercial',
-  description: 'Compradores, imóveis e parceiros. Mediação e construção de raiz na região de Aveiro.',
-  icons: {
-    icon: '/favicon.png',
-    apple: '/favicon.png',
-  }
+  title: 'QAMAR Properties | CRM Comercial',
+  description: 'Angariação, avaliações, imóveis, compradores e parceiros da QAMAR Properties na Região de Aveiro.',
+  icons: { icon: { url: monogram, type: 'image/svg+xml' } }
 };
 
 export default function RootLayout({
@@ -31,11 +32,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="pt" className={`${plusJakartaSans.variable} ${outfit.variable}`}>
-      <head>
-        <link rel="icon" type="image/png" href="/favicon.png" />
-      </head>
-      <body className="font-sans antialiased bg-[#F7F5F0] text-stone-900 selection:bg-amber-200 selection:text-stone-900">
+    <html lang="pt-PT" className={`${plusJakartaSans.variable} ${outfit.variable}`}>
+      <body className="font-sans antialiased bg-[#F4ECDF] text-stone-900 selection:bg-[#dbc4a6] selection:text-stone-900">
         {children}
       </body>
     </html>

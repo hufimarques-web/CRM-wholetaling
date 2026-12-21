@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Phone, Plus, X } from 'lucide-react';
 import { BOOKING_STATES, horario } from './agenda';
 import type { Booking, MediationData } from './types';
-import { funnelSummary } from './followup';
+import { followUp, funnelSummary } from './followup';
 import './agenda.css';
 
 // Agenda de avaliações: o mesmo calendário do funil de angariação, no estilo do CRM.
@@ -17,14 +17,27 @@ const longDate = (k: string) => { const d = fromKey(k); return cap(`${DIAS[d.get
 const userLabel = (user: string) => user === 'Queirós' ? 'André' : user;
 const tone = (s: string) => s === 'Realizada' ? 'green' : s === 'Cancelada' ? 'red' : s === 'Reagendar' ? 'amber' : s === 'Confirmada' ? 'blue' : '';
 
-export function AgendaView({ data, save, busy }: { data: MediationData; save: (action: string, data: any, message?: string) => Promise<any>; busy: boolean }) {
-  const hoje = toKey(new Date());
-  const [cursor, setCursor] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
+export function AgendaView({ data, save, busy, initialOwnerId, openOwner }: { initialOwnerId?: string; openOwner?: (id: string) => void; data: MediationData; save: (action: string, data: any, message?: string) => Promise<any>; busy: boolean }) {
+  const now = new Date();
+  const hoje = new Intl.DateTimeFormat('sv-SE', { timeZone:'Europe/Lisbon', year:'numeric', month:'2-digit', day:'2-digit' }).format(now);
+  const localTime = new Intl.DateTimeFormat('pt-PT', { timeZone:'Europe/Lisbon', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).format(now);
+  const [focusId, setFocusId] = useState(initialOwnerId || '');
+  const target = focusId ? data.owners.find(o => o.id === focusId) : null;
+  const prior = target && followUp(target, data.bookings || []).booking;
+  const [dia, setDia] = useState(() => {
+    if (prior && !['Reagendar','Cancelada'].includes(prior.status)) return prior.date;
+    const candidate = fromKey(hoje);
+    for (let i=0; target && i<28; i++, candidate.setDate(candidate.getDate()+1)) {
+      const key = toKey(candidate);
+      if (horario(key).some(h => (key > hoje || h > localTime) && !(data.bookings || []).some(b => b.date===key && b.time===h && b.status!=='Cancelada'))) return key;
+    }
+    return hoje;
+  });
+  const [cursor, setCursor] = useState(() => { const d = fromKey(dia); return { y: d.getFullYear(), m: d.getMonth() }; });
   const [dir, setDir] = useState<'f' | 'b'>('f');
-  const [dia, setDia] = useState(hoje);
-  const [novo, setNovo] = useState<string | null>(null); // hora a marcar à mão
-  const [ownerId, setOwnerId] = useState('');
-  const [aberto, setAberto] = useState<string | null>(null);
+  const [novo, setNovo] = useState<string | null>(null);
+  const [ownerId, setOwnerId] = useState(focusId);
+  const [aberto, setAberto] = useState<string | null>(prior?.id || null);
 
   const ativas = useMemo(() => (data.bookings || []).filter(b => b.status !== 'Cancelada'), [data.bookings]);
   const porDia = useMemo(() => {
@@ -41,7 +54,7 @@ export function AgendaView({ data, save, busy }: { data: MediationData; save: (a
     return cells;
   }, [cursor]);
 
-  useEffect(() => { setNovo(null); setOwnerId(''); }, [dia]);
+  useEffect(() => { setNovo(null); setOwnerId(focusId); }, [dia, focusId]);
 
   function mover(delta: number) {
     setDir(delta > 0 ? 'f' : 'b');
@@ -55,7 +68,15 @@ export function AgendaView({ data, save, busy }: { data: MediationData; save: (a
   const proximas = ativas.filter(b => b.date >= hoje && b.status !== 'Realizada').slice(0, 6);
   const owner = (id?: string | null) => data.owners.find(o => o.id === id);
 
-  return <div className="agenda">
+  return <>
+    {target && <div className="q-agenda-target">
+      <div><small>{prior ? 'Avaliação do proprietário' : 'Marcar avaliação para'}</small>
+        <strong>{target.name}</strong><span>{target.zone} · {funnelSummary(target)}</span>
+      </div>
+      <button className="secondary" type="button" onClick={() => openOwner?.(target.id)}>Abrir ficha</button>
+      <button className="icon-button" aria-label="Limpar proprietário" onClick={() => setFocusId('')}><X size={16}/></button>
+    </div>}
+    <div className="agenda">
     <div className="agenda-main">
       <section className="ag-cal" aria-label="Calendário de avaliações">
         <div className="ag-head">
@@ -93,9 +114,9 @@ export function AgendaView({ data, save, busy }: { data: MediationData; save: (a
             const ativa = marcadas.find(b => b.status !== 'Cancelada');
             return <div key={h} className={`ag-slot ${ativa ? 'busy' : 'free'}`} style={{ '--i': i } as React.CSSProperties}>
               <div className="ag-time"><b>{h}</b><small>{ativa ? ativa.status : 'Livre'}</small></div>
-              {ativa ? <BookingCard b={ativa} o={owner(ativa.ownerId)} open={aberto === ativa.id} toggle={() => setAberto(aberto === ativa.id ? null : ativa.id)} save={save} busy={busy}/>
+              {ativa ? <BookingCard key={ativa.id} openOwner={openOwner} b={ativa} o={owner(ativa.ownerId)} open={aberto === ativa.id} toggle={() => setAberto(aberto === ativa.id ? null : ativa.id)} save={save} busy={busy}/>
                 : dia >= hoje && horas.includes(h) ? (novo === h
-                  ? <form className="ag-new" onSubmit={async e => { e.preventDefault(); try { await save('saveBooking', { ownerId, date: dia, time: h }, 'Avaliação marcada.'); setNovo(null); } catch {} }}>
+                  ? <form className="ag-new" onSubmit={async e => { e.preventDefault(); try { const result = await save('saveBooking', { ownerId, date: dia, time: h }, 'Avaliação marcada.'); setNovo(null); setFocusId(''); setOwnerId(''); setAberto(result?.booking?.id || null); } catch {} }}>
                       <select required value={ownerId} onChange={e => setOwnerId(e.target.value)} aria-label="Proprietário">
                         <option value="">Escolher proprietário</option>
                         {data.owners.filter(o => o.stage !== 'Base de informação').map(o => <option key={o.id} value={o.id}>{o.name} · {o.zone}</option>)}
@@ -103,7 +124,7 @@ export function AgendaView({ data, save, busy }: { data: MediationData; save: (a
                       <button className="primary" disabled={busy || !ownerId}>Marcar</button>
                       <button type="button" className="icon-button" aria-label="Cancelar" onClick={() => setNovo(null)}><X size={16}/></button>
                     </form>
-                  : <button className="ag-add" onClick={() => setNovo(h)}><Plus size={15}/>Marcar avaliação</button>)
+                  : <button className="ag-add" onClick={() => { setOwnerId(focusId); setNovo(h); }}><Plus size={15}/>Marcar avaliação</button>)
                 : <span className="ag-muted">—</span>}
             </div>;
           })}
@@ -120,10 +141,10 @@ export function AgendaView({ data, save, busy }: { data: MediationData; save: (a
       </button>)}
       {!proximas.length && <p className="ag-muted">Sem avaliações marcadas. As marcações feitas no funil aparecem aqui.</p>}
     </aside>
-  </div>;
+  </div></>;
 }
 
-function BookingCard({ b, o, open, toggle, save, busy }: { b: Booking; o?: any; open: boolean; toggle: () => void; save: (action: string, data: any, message?: string) => Promise<any>; busy: boolean }) {
+function BookingCard({ b, o, open, toggle, save, busy, openOwner }: { openOwner?: (id:string) => void; b: Booking; o?: any; open: boolean; toggle: () => void; save: (action: string, data: any, message?: string) => Promise<any>; busy: boolean }) {
   const [notes, setNotes] = useState(b.notes || '');
   const respostas: { pergunta: string; resposta: string }[] = o?.funnel?.respostas || [];
   return <div className="ag-book">
@@ -134,6 +155,7 @@ function BookingCard({ b, o, open, toggle, save, busy }: { b: Booking; o?: any; 
     </button>
     {open && <div className="ag-detail">
       <div className="ag-actions">
+        {o && openOwner && <button type="button" className="secondary" disabled={busy || notes !== (b.notes || '')} onClick={() => openOwner(o.id)}>Abrir ficha</button>}
         <a className="secondary" href={`tel:${b.phone}`}><Phone size={15}/>{b.phone}</a>
         <a className="secondary" target="_blank" rel="noreferrer" href={`https://wa.me/${b.phone.replace(/\D/g, '')}`}>WhatsApp</a>
         <select aria-label="Estado da avaliação" disabled={busy} value={b.status} onChange={e => save('saveBooking', { id: b.id, status: e.target.value, notes }, 'Estado atualizado.').catch(() => {})}>
