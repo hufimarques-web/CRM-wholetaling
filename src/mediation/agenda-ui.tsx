@@ -147,6 +147,9 @@ export function AgendaView({ data, save, busy, initialOwnerId, openOwner }: { in
 function BookingCard({ b, o, open, toggle, save, busy, openOwner }: { openOwner?: (id:string) => void; b: Booking; o?: any; open: boolean; toggle: () => void; save: (action: string, data: any, message?: string) => Promise<any>; busy: boolean }) {
   const [notes, setNotes] = useState(b.notes || '');
   const respostas: { pergunta: string; resposta: string }[] = o?.funnel?.respostas || [];
+  if (!b.ownerId && b.name === 'Lead eliminada' && !b.phone) return <div className="ag-book">
+    <span className="ag-muted">Lead eliminada · {b.status}</span>
+  </div>;
   return <div className="ag-book">
     <button className="ag-bookhead" onClick={toggle} aria-expanded={open}>
       <span><strong>{b.name}</strong><small>{b.zone}{o ? ` · ${funnelSummary(o)}` : ''}</small></span>
