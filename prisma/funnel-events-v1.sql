@@ -1,5 +1,5 @@
 -- Medição do funil de angariação: eventos anónimos de profundidade (página e vídeo).
--- Guarda apenas sinais de navegação (sem dados pessoais). Só acrescenta; não apaga nem altera dados existentes.
+-- Guarda apenas sinais de navegacao, sem dados pessoais. So acrescenta, nao apaga nem altera dados existentes.
 CREATE TABLE IF NOT EXISTS "FunnelEvent" (
     "id" TEXT NOT NULL,
     "sessionId" TEXT NOT NULL DEFAULT '',
