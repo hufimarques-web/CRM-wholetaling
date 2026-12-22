@@ -129,3 +129,32 @@ export async function funnelMarcacao(db: any, body: any, now = Date.now()) {
     return { accepted: true, id: booking.id };
   });
 }
+
+// Eventos anónimos de profundidade do funil (página e vídeo). Sem dados pessoais.
+const FUNNEL_EVENTS = new Set([
+  'PageView', 'VideoPlay', 'VideoDesbloqueou', 'VideoProgresso',
+  'AbriuCandidatura', 'CandidaturaPasso', 'Lead', 'AbriuMarcacao', 'Schedule', 'PediuChamada', 'Confirmacao',
+]);
+
+export async function funnelEvento(db: any, body: any) {
+  const event = str(body?.event, 40, true);
+  if (!FUNNEL_EVENTS.has(event)) throw new InputError('Evento inválido.');
+  const whole = (v: any, max: number) => {
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) && n >= 0 && n <= max ? n : null;
+  };
+  // Trava simples contra inundação: ignora em silêncio acima de um teto por hora.
+  if (await db.funnelEvent.count({ where: { createdAt: { gte: new Date(Date.now() - 3600000) } } }) >= 20000) return { accepted: true };
+  await db.funnelEvent.create({ data: {
+    sessionId: str(body?.sessionId, 60),
+    funil: str(body?.funil, 40) || 'angariar',
+    event,
+    step: whole(body?.step, 60),
+    stepId: str(body?.stepId, 40),
+    total: whole(body?.total, 60),
+    percent: whole(body?.percent, 100),
+    seconds: whole(body?.seconds, 100000),
+    utm: fields(body?.utm, ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']),
+  } });
+  return { accepted: true };
+}

@@ -9,6 +9,7 @@ import { AcquisitionWorkspace } from './acquisition-ui';
 import { QuestionLibrary } from './question-ui';
 import { indexBookings, ownerMetrics } from './followup';
 import { AgendaView } from './agenda-ui';
+import { FunnelAnalyticsView } from './funnel-analytics-ui';
 import './questions.css';
 import './navigation.css';
 import './studio.css';
@@ -33,6 +34,7 @@ const tabs = [
   { id: 'referrals', label: 'Indicações e prémios', icon: ArrowDownLeft },
   { id: 'bank', label: 'Sem enquadramento', icon: Database },
   { id: 'results', label: 'Resultados', icon: Target },
+  { id: 'funnel', label: 'Funil', icon: Target },
   { id: 'meta', label: 'Envios à Meta', icon: Radio }
 ] as const;
 type Tab = typeof tabs[number]['id'];
@@ -41,7 +43,7 @@ const areas: { id: string; label: string; icon: typeof Users; tabs: Tab[]; descr
   { id: 'contacts', label: 'Compradores', icon: Users, tabs: ['screening', 'buyers', 'bank'], description: 'Qualifique os contactos e acompanhe quem está pronto para comprar.' },
   { id: 'portfolio', label: 'Imóveis', icon: Building2, tabs: ['owners', 'agenda', 'properties', 'launches'], description: 'Angariação contínua de proprietários. Carteira e lançamentos de cada imóvel.' },
   { id: 'network', label: 'Rede de parceiros', icon: Handshake, tabs: ['partners', 'referrals'], description: 'Quem indica compradores e os prémios de cada negócio.' },
-  { id: 'results', label: 'Resultados', icon: Target, tabs: ['results'], description: 'Veja de onde vêm os contactos e quais chegam à venda.' },
+  { id: 'results', label: 'Resultados', icon: Target, tabs: ['results', 'funnel'], description: 'Veja de onde vêm os contactos, até onde vão no funil e quais chegam à venda.' },
   { id: 'settings', label: 'Configurações', icon: Settings, tabs: ['campaigns', 'questions', 'meta'], description: 'Prepare as páginas, as perguntas e a ligação à Meta.' }
 ];
 export type Transport = (action?: string, data?: any) => Promise<any>;
@@ -180,6 +182,7 @@ function WorkspaceContent({ previewData, previewTransport }: { previewData?: Med
           {!data.launches.length && <Empty title="Sem lançamentos agendados" detail="O objetivo de 30 dias é uma meta comercial, não uma garantia de venda."/>}
           {launch && <section><div className="section-heading"><h2>Compradores para este lançamento</h2><span>{launch.contactedIds.length} contactos registados</span></div>{data.buyers.filter(b => { const p = data.properties.find(p => p.id === launch.propertyId); return p && matchBuyer(b, p); }).map(b => <div className="match-row" key={b.id}><button className="name-button" onClick={() => openBuyer(b)}>{b.name}</button><span>{money(b.budget)}</span><a className="secondary" href={`tel:${b.phone}`}><Phone size={15}/>Ligar</a><button className="secondary" disabled={busy || launch.contactedIds.includes(b.id)} onClick={() => mutate('recordLaunchContact', { id: launch.id, buyerId: b.id }, 'Contacto registado.').catch(() => {})}><Check size={15}/>{launch.contactedIds.includes(b.id) ? 'Contactado' : 'Marcar contacto'}</button></div>)}</section>}
         </>}
+        {tab === 'funnel' && <FunnelAnalyticsView/>}
         {tab === 'partners' && <div className="table-wrap"><table><thead><tr><th>Parceiro</th><th>Motor</th><th>Especialidade</th><th>Indicações</th><th>Prémio acordado</th><th>Estado</th><th>Ligação pessoal</th><th/></tr></thead><tbody>{data.partners.map(p => <tr key={p.id}><td><strong>{p.name}</strong><small>{p.phone || p.email}</small></td><td>{p.kind === 'Profissional' ? 'Parceiros profissionais' : 'Referenciação pública'}</td><td>{p.specialty || '—'}</td><td>{data.referrals.filter(r => r.partnerId === p.id).length}</td><td>{money(p.reward)}</td><td><Badge tone={p.active ? 'green' : 'neutral'}>{p.active ? 'Ativo' : 'Inativo'}</Badge></td><td><button className="secondary" disabled={!p.active} onClick={() => copyLink(p)}><Copy size={15}/>Copiar link</button></td><td><button className="icon-button" title={`Editar ${p.name}`} onClick={() => setEditor({ kind: 'partner', data: p })}><Pencil size={16}/></button></td></tr>)}</tbody></table>{!data.partners.length && <Empty title="Ainda não há parceiros registados"/>}</div>}
         {tab === 'referrals' && <><div className="metric-band three"><div className="metric"><span>Indicações recebidas</span><strong>{data.referrals.length}</strong></div><div className="metric"><span>Prémios elegíveis por pagar</span><strong>{money(data.referrals.filter(r => !r.paidAt && data.buyers.some(b => b.id === r.buyerId && rewardEligible(b))).reduce((s, r) => s + r.reward, 0))}</strong></div><div className="metric"><span>Pagamentos registados</span><strong>{money(data.referrals.filter(r => r.paidAt).reduce((s, r) => s + r.reward, 0))}</strong></div></div><div className="table-wrap"><table><thead><tr><th>Comprador</th><th>Indicado por</th><th>Etapa</th><th>Prémio</th><th>Pagamento</th><th/></tr></thead><tbody>{data.referrals.map(r => { const b = data.buyers.find(b => b.id === r.buyerId); return <tr key={r.id}><td>{b?.name}</td><td>{data.partners.find(p => p.id === r.partnerId)?.name}</td><td>{b?.stage}</td><td>{money(r.reward)}</td><td><Badge tone={r.paidAt ? 'green' : b && rewardEligible(b) ? 'amber' : 'neutral'}>{r.paidAt ? `Pago · ${date(r.paidAt)}` : b && rewardEligible(b) ? 'Elegível' : 'Aguarda CPCV e sinal'}</Badge></td><td>{!r.paidAt && <button className="secondary" disabled={!b || !rewardEligible(b) || busy} onClick={() => setRewardConfirm(r.id)}>Registar pagamento</button>}</td></tr>; })}</tbody></table>{!data.referrals.length && <Empty title="Ainda não há indicações"/>}</div></>}
         {tab === 'meta' && <>

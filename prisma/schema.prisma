@@ -430,3 +430,21 @@ model QuestionResponse {
   @@index([contactId, createdAt])
 }
 
+
+// Medição do funil de angariação: eventos anónimos de profundidade (página e vídeo).
+model FunnelEvent {
+  id        String   @id @default(uuid())
+  sessionId String   @default("")
+  funil     String   @default("angariar")
+  event     String
+  step      Int?
+  stepId    String   @default("")
+  total     Int?
+  percent   Int?
+  seconds   Int?
+  utm       Json     @default("{}")
+  createdAt DateTime @default(now())
+  @@index([createdAt])
+  @@index([event])
+  @@index([sessionId])
+}
