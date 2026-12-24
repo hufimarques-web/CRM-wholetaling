@@ -34,8 +34,9 @@ function fields(lead: any, keys: string[]) {
 
 export async function funnelCandidatura(db: any, lead: any, respostas: any, contexto?: any) {
   if (!lead || typeof lead !== 'object') throw new InputError('Candidatura inválida.');
-  const phone = normalizePhone(str(lead.tel, 30, true));
-  if (!phone) throw new InputError('Telemóvel inválido.');
+  // O funil deixou de pedir o telemóvel: a pessoa segue para o WhatsApp e o número
+  // chega pela conversa. A candidatura entra no CRM sem telemóvel, para ser completada depois.
+  const phone = normalizePhone(str(lead.tel, 30));
   const propertyType = str(lead.tipo, 40, true);
   if (!['Apartamento', 'Moradia', 'Terreno'].includes(propertyType)) throw new InputError('Tipo de imóvel inválido.');
   const name = str(lead.nome, 160, true);
@@ -75,13 +76,13 @@ export async function funnelCandidatura(db: any, lead: any, respostas: any, cont
     }
     const saved = await saveOwnerInTransaction(tx, {
       name, phone, email: str(lead.email, 254), zone, propertyType, askingPrice, answers, questionVersionId,
-      notes: 'Candidatura recebida em clientes.qamar.pt/angariar.',
+      notes: 'Candidatura recebida em clientes.qamar.pt/angariar. Falta o telemóvel — chega pela conversa de WhatsApp.',
       marketingConsent: false,
     }, actor, false, {
       origem: actor, pagina: '/angariar', recebidoEm: new Date().toISOString(),
       contactoSolicitado: true, dados, campanha, respostas: list,
       ...(contexto?.videoDesbloqueado === true ? { videoDesbloqueado: true } : {}),
-    });
+    }, true);
     return { accepted: true, ref: saved.id };
   });
 }

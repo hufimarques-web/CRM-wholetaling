@@ -14,13 +14,15 @@ export async function ownerTransaction(db: any, write: (tx: any) => Promise<any>
 }
 
 // Só a entrada autenticada do funil pode definir os dados originais da candidatura.
-export async function saveOwnerInTransaction(tx: any, raw: any, actor: string, isPublic = false, funnel?: object) {
+export async function saveOwnerInTransaction(tx: any, raw: any, actor: string, isPublic = false, funnel?: object, allowNoPhone = false) {
   const old = !isPublic && raw.id ? await tx.ownerLead.findUnique({ where: { id: str(raw.id, 120, true) } }) : null;
   if (raw.id && !isPublic && !old) throw new InputError('Angariação não encontrada.', 404);
   if (old && raw.updatedAt !== old.updatedAt.toISOString()) throw new InputError('Esta angariação mudou. Atualize a lista.', 409);
   if (old?.stage === 'Lixo') throw new InputError('Recupere primeiro a lead no lixo.', 409);
-  const b = { ...old, ...raw }, phone = normalizePhone(str(b.phone, 30, true));
-  if (!phone) throw new InputError('Indique um telefone válido.');
+  const b = { ...old, ...raw }, phone = normalizePhone(str(b.phone, 30));
+  // Candidaturas do funil podem entrar sem telemóvel (vem depois pela conversa de WhatsApp).
+  // Editar uma lead que já estava sem telemóvel também não é bloqueado.
+  if (!phone && !allowNoPhone && !(old && !old.phone)) throw new InputError('Indique um telefone válido.');
   const questions = await resolveQuestions(tx, 'Angariação', raw.questionVersionId, old);
   const switched = old && !!old.questionVersionId && questions.questionVersionId !== old.questionVersionId;
   const answers = validateQuestionAnswers(raw.answers ?? (switched ? {} : old?.answers), questions.questionSnapshot, isPublic);
