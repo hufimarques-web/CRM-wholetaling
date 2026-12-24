@@ -163,6 +163,11 @@ const setSafeLocalStorage = (key: string, value: string) => {
   } catch {}
 };
 
+// Separador atual: guardado no browser para o refresh manter a vista onde se estava.
+const ACTIVE_TAB_KEY = 'wt_crm_active_tab';
+const VALID_TABS = ['dashboard', 'leads', 'calendar', 'proposals', 'notes', 'operations', 'discarded', 'mediacao_pipeline', 'mediacao_gestao'] as const;
+type TabId = typeof VALID_TABS[number];
+
 // Fast shallow check before expensive deep JSON equality
 const areEntitiesEqual = (a: any[], b: any[]): boolean => {
   if (a === b) return true;
@@ -220,7 +225,11 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   // Navigation & Search
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'leads' | 'calendar' | 'proposals' | 'notes' | 'operations' | 'discarded' | 'mediacao_pipeline' | 'mediacao_gestao'>('leads');
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    const saved = getSafeLocalStorage(ACTIVE_TAB_KEY);
+    return saved && (VALID_TABS as readonly string[]).includes(saved) ? (saved as TabId) : 'leads';
+  });
+  useEffect(() => { setSafeLocalStorage(ACTIVE_TAB_KEY, activeTab); }, [activeTab]);
   const [leadViewMode, setLeadViewMode] = useState<'funnel' | 'table'>('funnel');
   const [globalSearch, setGlobalSearch] = useState('');
 

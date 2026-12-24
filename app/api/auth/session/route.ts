@@ -9,7 +9,11 @@ const reply = (body: object, status = 200) => NextResponse.json(body, { status, 
 
 export async function GET(request: NextRequest) {
   const user = await readSession(request.cookies.get(SESSION_COOKIE)?.value);
-  return user ? reply({ user }) : reply({ error: 'Inicie sessão.' }, 401);
+  if (!user) return reply({ error: 'Inicie sessão.' }, 401);
+  // Renova a sessão sempre que a app abre, para se manter ligado neste browser.
+  const response = reply({ user });
+  response.cookies.set(SESSION_COOKIE, await createSession(user), { ...cookieOptions, maxAge: SESSION_SECONDS });
+  return response;
 }
 
 export async function POST(request: NextRequest) {
