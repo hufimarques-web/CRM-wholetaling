@@ -1,8 +1,8 @@
 import { SignJWT, jwtVerify } from 'jose';
 
 export const SESSION_COOKIE = 'wt_session';
-// Sessão longa (30 dias) e renovada a cada abertura da app, para manter o login no browser.
-export const SESSION_SECONDS = 60 * 60 * 24 * 30;
+// Sessão longa (90 dias) e renovada a cada abertura da app, para manter o login no browser.
+export const SESSION_SECONDS = 60 * 60 * 24 * 90;
 export const USERS = ['Hugo', 'Queirós'] as const;
 export type SessionUser = typeof USERS[number];
 
