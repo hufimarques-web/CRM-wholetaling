@@ -17,7 +17,10 @@ try {
       if (done.length) continue;
       const sql = await readFile(new URL(`../prisma/${file}`, import.meta.url), 'utf8');
       if (/DROP\s+(TABLE|COLUMN)|DELETE\s+FROM|TRUNCATE/i.test(sql)) throw new Error('Destructive migration rejected.');
-      for (const statement of sql.split(';').map(s => s.trim()).filter(Boolean)) await tx.$executeRawUnsafe(statement);
+      // Tira linhas de comentário ANTES de dividir por ';' — assim um ';' escrito
+      // dentro de um comentário não parte uma instrução em pedaços inválidos.
+      const semComentarios = sql.split('\n').filter(l => !/^\s*--/.test(l)).join('\n');
+      for (const statement of semComentarios.split(';').map(s => s.trim()).filter(Boolean)) await tx.$executeRawUnsafe(statement);
       await tx.$executeRawUnsafe('INSERT INTO "_AHMigration" ("name") VALUES ($1)', name);
     }
   }, { timeout: 60000, maxWait: 30000 });
