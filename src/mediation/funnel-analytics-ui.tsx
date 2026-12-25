@@ -7,8 +7,21 @@ type Data = {
   eventos: Record<string, number>;
   passos: { step: number; sessions: number }[];
   video: { percent: number; sessions: number }[];
-  inacabadas?: { step: number | null; at: string; respostas: { pergunta: string; resposta: string }[] }[];
+  inacabadas?: { step: number | null; at: string; nome?: string; tel?: string; respostas: { pergunta: string; resposta: string }[] }[];
 };
+
+const formatTel = (t: string) => t.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
+
+// Mensagem já escrita para abrir o WhatsApp com quem não terminou a candidatura.
+// Neutra: o que a Qamar faz, sem comparações com outras imobiliárias.
+function waInacabada(r: { nome?: string; respostas: { pergunta: string; resposta: string }[] }): string {
+  const nome = (r.nome || '').trim().split(/\s+/)[0];
+  const imovel = r.respostas.find(x => /im[oó]vel/i.test(x.pergunta))?.resposta;
+  const L = [`Olá${nome ? ` ${nome}` : ''}! Aqui é a Qamar Properties.`];
+  L.push(`Vi que começou o pedido para vender ${imovel ? imovel.toLowerCase() : 'o seu imóvel'} e queria ajudar a avançar com a venda líquida — recebe o valor por inteiro.`);
+  L.push('Quando lhe dá jeito falarmos?');
+  return L.join(' ');
+}
 
 function haQuanto(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
@@ -161,8 +174,8 @@ export function FunnelAnalyticsView() {
           </p>
           <div style={{ display: 'grid', gap: 10 }}>
             {data.inacabadas!.map((r, idx) => (
-              <details key={idx} style={{ border: '1px solid rgba(140,110,70,.2)', borderRadius: 10, padding: '10px 12px' }}>
-                <summary style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', fontSize: 13.5 }}>
+              <div key={idx} style={{ border: '1px solid rgba(140,110,70,.2)', borderRadius: 10, padding: '10px 12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', fontSize: 13.5, flexWrap: 'wrap' }}>
                   <strong>
                     {(r.respostas.find(x => /im[oó]vel/i.test(x.pergunta))?.resposta) || 'Candidatura'}
                     {(() => { const v = r.respostas.find(x => /valor|receber/i.test(x.pergunta))?.resposta; return v ? ` · ${v}` : ''; })()}
@@ -170,16 +183,37 @@ export function FunnelAnalyticsView() {
                   <span style={{ opacity: 0.7, whiteSpace: 'nowrap' }}>
                     {typeof r.step === 'number' ? `Passo ${r.step} · ` : ''}{haQuanto(r.at)}
                   </span>
-                </summary>
-                <dl style={{ margin: '10px 0 0', display: 'grid', gridTemplateColumns: 'minmax(120px,40%) 1fr', gap: '4px 12px', fontSize: 13.5 }}>
-                  {r.respostas.map((x, j) => (
-                    <React.Fragment key={j}>
-                      <dt style={{ opacity: 0.7 }}>{x.pergunta}</dt>
-                      <dd style={{ margin: 0 }}>{x.resposta}</dd>
-                    </React.Fragment>
-                  ))}
-                </dl>
-              </details>
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0 0' }}>
+                  {r.nome && <strong style={{ fontSize: 14 }}>{r.nome}</strong>}
+                  {r.tel ? (
+                    <>
+                      <span style={{ fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>+351 {formatTel(r.tel)}</span>
+                      <a href={`tel:+351${r.tel}`}
+                        style={{ fontSize: 12, fontWeight: 600, textDecoration: 'none', padding: '4px 10px', borderRadius: 6, border: '1px solid rgba(140,110,70,.45)', color: 'inherit' }}>
+                        Ligar
+                      </a>
+                      <a href={`https://wa.me/351${r.tel}?text=${encodeURIComponent(waInacabada(r))}`} target="_blank" rel="noreferrer"
+                        style={{ fontSize: 12, fontWeight: 600, textDecoration: 'none', padding: '4px 10px', borderRadius: 6, background: '#25D366', color: '#fff' }}>
+                        WhatsApp
+                      </a>
+                    </>
+                  ) : (
+                    <span style={{ fontSize: 12, opacity: 0.6 }}>sem telemóvel</span>
+                  )}
+                </div>
+                <details style={{ marginTop: 8 }}>
+                  <summary style={{ cursor: 'pointer', fontSize: 13, opacity: 0.75 }}>Ver respostas</summary>
+                  <dl style={{ margin: '10px 0 0', display: 'grid', gridTemplateColumns: 'minmax(120px,40%) 1fr', gap: '4px 12px', fontSize: 13.5 }}>
+                    {r.respostas.map((x, j) => (
+                      <React.Fragment key={j}>
+                        <dt style={{ opacity: 0.7 }}>{x.pergunta}</dt>
+                        <dd style={{ margin: 0 }}>{x.resposta}</dd>
+                      </React.Fragment>
+                    ))}
+                  </dl>
+                </details>
+              </div>
             ))}
           </div>
         </section>

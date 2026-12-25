@@ -49,8 +49,20 @@ export async function GET(req: NextRequest) {
              .map((r: any) => ({ pergunta: r.pergunta, resposta: r.resposta }))
         : [];
     };
+    // Extrai o contacto (já é pedido cedo na candidatura) para ligar/WhatsApp direto.
+    const acha = (list: { pergunta: string; resposta: string }[], re: RegExp) => list.find(r => re.test(r.pergunta))?.resposta || '';
+    const tel9 = (s: string) => { let d = String(s || '').replace(/\D/g, ''); if (d.length > 9) d = d.slice(-9); return /^[29]\d{8}$/.test(d) ? d : ''; };
     const inacabadas = inacabadasRaw
-      .map(r => ({ step: r.step ?? null, at: new Date(r.createdAt).toISOString(), respostas: parseDados(r.dados) }))
+      .map(r => {
+        const respostas = parseDados(r.dados);
+        return {
+          step: r.step ?? null,
+          at: new Date(r.createdAt).toISOString(),
+          nome: acha(respostas, /nome/i).trim(),
+          tel: tel9(acha(respostas, /telem[oó]vel|telefone|contacto/i)),
+          respostas,
+        };
+      })
       .filter(r => r.respostas.length > 0)
       .sort((a, b) => b.at.localeCompare(a.at));
 
