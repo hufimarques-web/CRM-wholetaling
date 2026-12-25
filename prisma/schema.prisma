@@ -443,6 +443,7 @@ model FunnelEvent {
   percent   Int?
   seconds   Int?
   utm       Json     @default("{}")
+  dados     Json     @default("[]")
   createdAt DateTime @default(now())
   @@index([createdAt])
   @@index([event])

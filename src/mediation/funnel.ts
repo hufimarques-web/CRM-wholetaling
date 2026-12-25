@@ -144,6 +144,12 @@ export async function funnelEvento(db: any, body: any) {
     const n = Math.round(Number(v));
     return Number.isFinite(n) && n >= 0 && n <= max ? n : null;
   };
+  // Respostas já dadas (candidaturas inacabadas): lista pergunta/resposta.
+  const dados = Array.isArray(body?.dados)
+    ? body.dados.slice(0, 40)
+        .map((r: any) => ({ pergunta: str(r?.pergunta, 200), resposta: str(r?.resposta, 400) }))
+        .filter((r: any) => r.pergunta && r.resposta)
+    : [];
   // Trava simples contra inundação: ignora em silêncio acima de um teto por hora.
   if (await db.funnelEvent.count({ where: { createdAt: { gte: new Date(Date.now() - 3600000) } } }) >= 20000) return { accepted: true };
   await db.funnelEvent.create({ data: {
@@ -156,6 +162,7 @@ export async function funnelEvento(db: any, body: any) {
     percent: whole(body?.percent, 100),
     seconds: whole(body?.seconds, 100000),
     utm: fields(body?.utm, ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']),
+    dados,
   } });
   return { accepted: true };
 }

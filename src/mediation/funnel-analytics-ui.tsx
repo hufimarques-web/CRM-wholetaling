@@ -7,7 +7,19 @@ type Data = {
   eventos: Record<string, number>;
   passos: { step: number; sessions: number }[];
   video: { percent: number; sessions: number }[];
+  inacabadas?: { step: number | null; at: string; respostas: { pergunta: string; resposta: string }[] }[];
 };
+
+function haQuanto(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const min = Math.round(diff / 60000);
+  if (min < 1) return 'agora mesmo';
+  if (min < 60) return `há ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `há ${h} h`;
+  const d = Math.round(h / 24);
+  return `há ${d} ${d === 1 ? 'dia' : 'dias'}`;
+}
 
 const STAGES: { key: string; label: string }[] = [
   { key: 'PageView', label: 'Viram a página' },
@@ -136,6 +148,41 @@ export function FunnelAnalyticsView() {
             </p>
           </section>
         </>
+      )}
+
+      {data && (data.inacabadas?.length || 0) > 0 && (
+        <section className="work-card">
+          <div className="section-heading">
+            <h2>Respostas inacabadas</h2>
+            <span>{data.inacabadas!.length} {data.inacabadas!.length === 1 ? 'pessoa' : 'pessoas'} · começaram e não submeteram</span>
+          </div>
+          <p style={{ fontSize: 13, opacity: 0.75, margin: '2px 0 12px' }}>
+            Quem respondeu a algumas perguntas mas não terminou a candidatura. Não entram como leads — só para perceber o que procuram e onde desistem.
+          </p>
+          <div style={{ display: 'grid', gap: 10 }}>
+            {data.inacabadas!.map((r, idx) => (
+              <details key={idx} style={{ border: '1px solid rgba(140,110,70,.2)', borderRadius: 10, padding: '10px 12px' }}>
+                <summary style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', fontSize: 13.5 }}>
+                  <strong>
+                    {(r.respostas.find(x => /im[oó]vel/i.test(x.pergunta))?.resposta) || 'Candidatura'}
+                    {(() => { const v = r.respostas.find(x => /valor|receber/i.test(x.pergunta))?.resposta; return v ? ` · ${v}` : ''; })()}
+                  </strong>
+                  <span style={{ opacity: 0.7, whiteSpace: 'nowrap' }}>
+                    {typeof r.step === 'number' ? `Passo ${r.step} · ` : ''}{haQuanto(r.at)}
+                  </span>
+                </summary>
+                <dl style={{ margin: '10px 0 0', display: 'grid', gridTemplateColumns: 'minmax(120px,40%) 1fr', gap: '4px 12px', fontSize: 13.5 }}>
+                  {r.respostas.map((x, j) => (
+                    <React.Fragment key={j}>
+                      <dt style={{ opacity: 0.7 }}>{x.pergunta}</dt>
+                      <dd style={{ margin: 0 }}>{x.resposta}</dd>
+                    </React.Fragment>
+                  ))}
+                </dl>
+              </details>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

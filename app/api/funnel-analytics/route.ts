@@ -28,6 +28,32 @@ export async function GET(req: NextRequest) {
        WHERE "event" = 'VideoProgresso' AND "createdAt" >= $1 AND "sessionId" <> '' AND "percent" IS NOT NULL
        GROUP BY "percent" ORDER BY "percent"`, desde);
 
+    // Candidaturas inacabadas: quem respondeu algo mas não submeteu (sem evento Lead).
+    // Fica a última resposta mais completa de cada sessão.
+    const inacabadasRaw = await prisma.$queryRawUnsafe<{ sessionId: string; step: number | null; dados: any; createdAt: Date }[]>(
+      `SELECT DISTINCT ON ("sessionId") "sessionId", "step", "dados", "createdAt"
+       FROM "FunnelEvent"
+       WHERE "event" = 'CandidaturaPasso' AND "createdAt" >= $1 AND "sessionId" <> ''
+         AND jsonb_array_length(COALESCE("dados", '[]'::jsonb)) > 0
+         AND "sessionId" NOT IN (
+           SELECT "sessionId" FROM "FunnelEvent"
+           WHERE "event" = 'Lead' AND "createdAt" >= $1 AND "sessionId" <> ''
+         )
+       ORDER BY "sessionId", "createdAt" DESC
+       LIMIT 300`, desde);
+
+    const parseDados = (d: any): { pergunta: string; resposta: string }[] => {
+      const arr = typeof d === 'string' ? (() => { try { return JSON.parse(d); } catch { return []; } })() : d;
+      return Array.isArray(arr)
+        ? arr.filter((r: any) => r && typeof r.pergunta === 'string' && typeof r.resposta === 'string')
+             .map((r: any) => ({ pergunta: r.pergunta, resposta: r.resposta }))
+        : [];
+    };
+    const inacabadas = inacabadasRaw
+      .map(r => ({ step: r.step ?? null, at: new Date(r.createdAt).toISOString(), respostas: parseDados(r.dados) }))
+      .filter(r => r.respostas.length > 0)
+      .sort((a, b) => b.at.localeCompare(a.at));
+
     const eventos: Record<string, number> = {};
     for (const r of porEvento) eventos[r.event] = n(r.sessions);
     return reply({
@@ -35,6 +61,7 @@ export async function GET(req: NextRequest) {
       eventos,
       passos: passos.map(r => ({ step: n(r.step), sessions: n(r.sessions) })),
       video: video.map(r => ({ percent: n(r.percent), sessions: n(r.sessions) })),
+      inacabadas,
     });
   } catch (error: any) {
     if (error?.code === 'P2021' || error?.code === 'P2022' || error?.code === '42P01') return reply({ error: 'A tabela de medição ainda não está instalada.' }, 503);
