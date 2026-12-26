@@ -154,7 +154,7 @@ export function FunnelAnalyticsView() {
             <section className="work-card">
               <div className="section-heading"><h2>Onde desistem no quiz</h2><span>Por passo</span></div>
               <p style={{ fontSize: 12, opacity: 0.7, margin: '2px 0 0' }}>
-                Só visitas do funil atual (11 passos), desde a última alteração. Os totais em cima incluem o período todo.
+                Só visitas do funil atual (11 passos); as visitas do funil antigo (mais passos) ficam de fora. Os totais em cima incluem tudo.
               </p>
               <div style={{ marginTop: 10 }}>
                 {data.passos.map((p, i) => (
