@@ -210,9 +210,11 @@ test('Qamar: os três ramos ficam em acompanhamento e a autorização do proprie
     const o = db.tables.ownerLead.find(row=>row.id === ref);
     assert.equal(o.stage,'Novo'); assert.equal(o.screening,'Pendente');
     assert.equal(o.answers.authority,null); assert.equal(o.marketingConsent,false);
-    assert.equal(o.funnel.dados.hora,common.hora);
+    assert.equal(o.funnel.dados.hora,undefined); // 'melhor hora' saiu do funil
     assert.equal(o.funnel.dados.terrenoTipo,tipo === 'Terreno' ? 'Misto' : undefined);
-    assert.equal(o.funnel.dados.licenca,tipo === 'Terreno' ? undefined : 'Não sei');
+    assert.equal(o.funnel.dados.licenca,undefined); // licença saiu do funil
+    assert.equal(o.funnel.dados.credito,undefined); // crédito saiu do funil
+    assert.equal(o.funnel.dados.ocupacao,undefined); // 'quem vive lá' saiu do funil
     assert.deepEqual(o.funnel.campanha,{utm_source:'meta',utm_campaign:'Aveiro'});
     assert.equal(o.funnel.videoDesbloqueado,true);
     assert.ok(sameFilter('Sem marcação',o,[]));
