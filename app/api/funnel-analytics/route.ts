@@ -15,6 +15,12 @@ export async function GET(req: NextRequest) {
   const pedido = Number(new URL(req.url).searchParams.get('dias'));
   const dias = Number.isFinite(pedido) && pedido >= 1 && pedido <= 365 ? Math.round(pedido) : 30;
   const desde = new Date(Date.now() - dias * 86400000);
+  // O funil foi encurtado para 11 passos em 26/12/2026. Os passos antigos (12/13) e
+  // os números de visitas anteriores já não significam o mesmo (o passo 5 antigo era
+  // "licença"; agora é o contacto). Por isso o quadro de abandono do quiz conta só as
+  // visitas a partir da reestruturação. Atualizar esta data se o funil mudar de novo.
+  const FUNIL_REESTRUTURADO = new Date('2026-12-26T00:00:00Z');
+  const passosDesde = new Date(Math.max(desde.getTime(), FUNIL_REESTRUTURADO.getTime()));
   try {
     const porEvento = await prisma.$queryRawUnsafe<{ event: string; sessions: bigint }[]>(
       `SELECT "event", COUNT(DISTINCT "sessionId") AS sessions FROM "FunnelEvent"
@@ -22,7 +28,7 @@ export async function GET(req: NextRequest) {
     const passos = await prisma.$queryRawUnsafe<{ step: number; sessions: bigint }[]>(
       `SELECT "step", COUNT(DISTINCT "sessionId") AS sessions FROM "FunnelEvent"
        WHERE "event" = 'CandidaturaPasso' AND "createdAt" >= $1 AND "sessionId" <> '' AND "step" IS NOT NULL
-       GROUP BY "step" ORDER BY "step"`, desde);
+       GROUP BY "step" ORDER BY "step"`, passosDesde);
     const video = await prisma.$queryRawUnsafe<{ percent: number; sessions: bigint }[]>(
       `SELECT "percent", COUNT(DISTINCT "sessionId") AS sessions FROM "FunnelEvent"
        WHERE "event" = 'VideoProgresso' AND "createdAt" >= $1 AND "sessionId" <> '' AND "percent" IS NOT NULL

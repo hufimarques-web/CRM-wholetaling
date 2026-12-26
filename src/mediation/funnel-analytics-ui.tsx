@@ -153,6 +153,9 @@ export function FunnelAnalyticsView() {
           {data.passos.length > 0 && (
             <section className="work-card">
               <div className="section-heading"><h2>Onde desistem no quiz</h2><span>Por passo</span></div>
+              <p style={{ fontSize: 12, opacity: 0.7, margin: '2px 0 0' }}>
+                Só visitas do funil atual (11 passos), desde a última alteração. Os totais em cima incluem o período todo.
+              </p>
               <div style={{ marginTop: 10 }}>
                 {data.passos.map((p, i) => (
                   <Bar key={p.step} label={`Passo ${p.step}`} value={p.sessions}
