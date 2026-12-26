@@ -7,7 +7,7 @@ type Data = {
   eventos: Record<string, number>;
   passos: { step: number; sessions: number }[];
   video: { percent: number; sessions: number }[];
-  inacabadas?: { step: number | null; at: string; nome?: string; tel?: string; respostas: { pergunta: string; resposta: string }[] }[];
+  inacabadas?: { id?: string; step: number | null; at: string; nome?: string; tel?: string; respostas: { pergunta: string; resposta: string }[] }[];
 };
 
 const formatTel = (t: string) => t.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
@@ -82,6 +82,19 @@ export function FunnelAnalyticsView() {
     finally { setLoading(false); }
   }
   useEffect(() => { load(dias); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [dias]);
+
+  const [apagando, setApagando] = useState<string | null>(null);
+  async function apagarInacabada(id?: string) {
+    if (!id || apagando) return;
+    if (!window.confirm('Apagar esta resposta inacabada? Deixa de aparecer na lista (os totais do funil não mudam).')) return;
+    setApagando(id);
+    try {
+      const r = await fetch('/api/funnel-analytics', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: id }) });
+      if (!r.ok) throw new Error();
+      setData(d => d ? { ...d, inacabadas: (d.inacabadas || []).filter(x => x.id !== id) } : d);
+    } catch { alert('Não foi possível apagar. Tenta outra vez.'); }
+    finally { setApagando(null); }
+  }
 
   const top = data?.eventos?.PageView || 0;
   const play = data?.eventos?.VideoPlay || 0;
@@ -201,6 +214,11 @@ export function FunnelAnalyticsView() {
                   ) : (
                     <span style={{ fontSize: 12, opacity: 0.6 }}>sem telemóvel</span>
                   )}
+                  <button type="button" onClick={() => apagarInacabada(r.id)} disabled={apagando === r.id}
+                    title="Apagar esta resposta inacabada"
+                    style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 600, cursor: 'pointer', padding: '4px 10px', borderRadius: 6, border: '1px solid rgba(160,60,60,.35)', background: 'transparent', color: '#a03c3c', opacity: apagando === r.id ? 0.5 : 1 }}>
+                    {apagando === r.id ? 'A apagar…' : 'Apagar'}
+                  </button>
                 </div>
                 <details style={{ marginTop: 8 }}>
                   <summary style={{ cursor: 'pointer', fontSize: 13, opacity: 0.75 }}>Ver respostas</summary>

@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
          AND jsonb_array_length(COALESCE("dados", '[]'::jsonb)) > 0
          AND "sessionId" NOT IN (
            SELECT "sessionId" FROM "FunnelEvent"
-           WHERE "event" = 'Lead' AND "createdAt" >= $1 AND "sessionId" <> ''
+           WHERE "event" IN ('Lead', 'InacabadaArquivada') AND "sessionId" <> ''
          )
        ORDER BY "sessionId", "createdAt" DESC
        LIMIT 300`, desde);
@@ -56,6 +56,7 @@ export async function GET(req: NextRequest) {
       .map(r => {
         const respostas = parseDados(r.dados);
         return {
+          id: r.sessionId,
           step: r.step ?? null,
           at: new Date(r.createdAt).toISOString(),
           nome: acha(respostas, /nome/i).trim(),
@@ -78,5 +79,21 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     if (error?.code === 'P2021' || error?.code === 'P2022' || error?.code === '42P01') return reply({ error: 'A tabela de medição ainda não está instalada.' }, 503);
     return reply({ error: 'Não foi possível carregar a medição.' }, 503);
+  }
+}
+
+// Arquivar uma resposta inacabada: marca a sessão para deixar de aparecer na lista.
+// Não apaga os eventos (os totais do funil ficam intactos); só a esconde.
+export async function DELETE(req: NextRequest) {
+  if (!await readSession(req.cookies.get(SESSION_COOKIE)?.value)) return reply({ error: 'Inicie sessão.' }, 401);
+  let body: any = {};
+  try { body = await req.json(); } catch {}
+  const sessionId = String(body?.sessionId || '').slice(0, 60);
+  if (!sessionId) return reply({ error: 'Falta o identificador.' }, 400);
+  try {
+    await prisma.funnelEvent.create({ data: { sessionId, funil: 'angariar', event: 'InacabadaArquivada' } });
+    return reply({ ok: true });
+  } catch {
+    return reply({ error: 'Não foi possível arquivar.' }, 503);
   }
 }
